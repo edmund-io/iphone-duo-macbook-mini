@@ -77,6 +77,8 @@ The Release simulator build exercised closed cold launch, a book-style unfold in
 
 Two inner-display recordings checked the opening transition on the simulator. Across 61 frames from a laptop-style unfold and 108 frames from a book-style unfold followed by a quarter-turn, the first visible keyboard was already upright. During the quarter-turn the app area stayed black until the laptop layout appeared. On the physical Duo in laptop pose, all four calibration targets landed within 1.63 Mac points at **Fit** and 0.72 points after zooming. Both endpoints of a diagonal drag after zooming landed within 0.66 points.
 
+The physical book-view accuracy check requires turning the Duo by hand. Asking XCTest to rotate it left the actual hinge in laptop pose. To check the opening animation on hardware, close and reopen it directly into laptop pose once with system Rotation Lock on and once with it off. Watch the first frame containing keys.
+
 On the physical Duo, tapping the editor on the upper display and typing on the lower keyboard edited the Mac document. For a repeatable timing check, XCTest tapped the G key on the Duo while the disposable Mac editor changed a visible character. The phone sampled its renderer every 8.3 ms. All 12 taps matched on each route. During the cellular test the Duo reported a cellular connection with Wi-Fi off and connected to the Mac’s Tailscale address. The earlier baseline used hand-operated taps. These measurements end at the changed image in the renderer and exclude physical panel scanout.
 
 | Route | Earlier finger-down median | Updated finger-down median (range) | Updated activation-to-image median |
