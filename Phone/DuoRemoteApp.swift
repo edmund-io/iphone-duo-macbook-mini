@@ -2,98 +2,112 @@ import SwiftUI
 import UIKit
 
 @main
-struct DuoRemoteApp: App {
-    var body: some Scene { WindowGroup { LaptopView() } }
+final class DuoRemoteApp: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        NotificationCenter.default.addObserver(self, selector: #selector(adoptRestoredScene(_:)),
+                                               name: UIScene.willEnterForegroundNotification, object: nil)
+        return true
+    }
+
+    @objc private func adoptRestoredScene(_ notification: Notification) {
+        // iOS restores the WindowGroup delegate saved by older installations and
+        // skips configurationForConnecting when reconnecting that existing scene.
+        guard let scene = notification.object as? UIWindowScene, scene.session.role == .windowApplication,
+              !(scene.delegate is RemoteSceneDelegate) else { return }
+        let owner = RemoteSceneDelegate()
+        scene.delegate = owner
+        owner.attach(to: scene)
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = RemoteSceneDelegate.self
+        return configuration
+    }
 }
 
-private struct LaptopView: View {
-    @StateObject private var session = PhoneSession()
-    @Environment(\.scenePhase) private var phase
+final class RemoteSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private var controller: RemoteRootController?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        attach(to: scene)
+    }
+
+    func attach(to scene: UIWindowScene) {
+        guard window == nil else { return }
+        let root = RemoteRootController()
+        let window = UIWindow(windowScene: scene)
+        self.window = window
+        controller = root
+        window.backgroundColor = .black
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.setActive(scene.activationState == .foregroundActive)
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) { controller?.setActive(true) }
+    func sceneWillResignActive(_ scene: UIScene) { controller?.setActive(false) }
+    func sceneDidDisconnect(_ scene: UIScene) { controller?.setActive(false) }
+    func windowScene(_ windowScene: UIWindowScene, didUpdateEffectiveGeometry previousEffectiveGeometry: UIWindowScene.Geometry) {
+        controller?.geometryDidChange()
+    }
+}
+
+struct LaptopView: View {
+    @ObservedObject var session: PhoneSession
+    @ObservedObject var scene: RemoteSceneState
     @AppStorage("deckKeyboard") private var mode: KeyboardMode = .mobile
-    @State private var hingeKnown = false
-    @State private var closed = false
-    @State private var opening = false
     @State private var showConnection = false
     @State private var touchGeneration = 0
     @State private var showSystemKeyboard = false
 
-    private var viewing: Bool { hingeKnown && !closed && phase == .active }
-
     var body: some View {
-        Group {
-            if closed || !hingeKnown {
-                LidArtwork()
-                    .ignoresSafeArea()
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Closed MacBook lid")
-            } else {
-                GeometryReader { geometry in
-                    let division = geometry.reservedRegions(kind: .division, options: .includeInactive).first
-                    let size = geometry.size
-                    let fold = division?.frame ?? .zero
-                    let hasCrease = (fold.width > fold.height && fold.midY > 0 && fold.midY < size.height)
-                        || (fold.height > fold.width && fold.midX > 0 && fold.midX < size.width)
-                    let laptop = hasCrease ? fold.width > fold.height : size.height >= size.width
-                    let gap = laptop && hasCrease && division?.isActive == true ? max(3, fold.height) : 3
-                    let top = hasCrease ? fold.midY - gap / 2 : (size.height - gap) / 2
-                    VStack(spacing: 0) {
-                        screen
-                            .frame(height: laptop ? max(1, top) : nil)
-                            .overlay(alignment: .topTrailing) {
-                                if !laptop { desktopTools }
-                            }
-                        if laptop {
-                            HingeBand().frame(height: gap)
-                            if mode == .macBook {
-                                MacBookDeckView(send: session.send, openSettings: openSettings,
-                                                generation: touchGeneration)
-                            } else {
-                                mobileDeck
-                            }
-                        }
+        GeometryReader { geometry in
+            let division = geometry.reservedRegions(kind: .division, options: .includeInactive).first
+            let size = geometry.size
+            let fold = division?.frame ?? .zero
+            let hasCrease = (fold.width > fold.height && fold.midY > 0 && fold.midY < size.height)
+                || (fold.height > fold.width && fold.midX > 0 && fold.midX < size.width)
+            let laptop = hasCrease ? fold.width > fold.height : size.height >= size.width
+            let gap = laptop && hasCrease && division?.isActive == true ? max(3, fold.height) : 3
+            let top = hasCrease ? fold.midY - gap / 2 : (size.height - gap) / 2
+            VStack(spacing: 0) {
+                screen
+                    .frame(height: laptop ? max(1, top) : nil)
+                    .overlay(alignment: .topTrailing) {
+                        if !laptop { desktopTools }
                     }
-                    .background(alignment: .topLeading) {
-                        if !laptop && showSystemKeyboard {
-                            SystemKeyboard(send: session.send, didDismiss: { showSystemKeyboard = false })
-                                .frame(width: 1, height: 1)
-                        }
-                    }
-                    .opacity(opening ? 0 : 1)
-                    .allowsHitTesting(!opening)
-                    .onChange(of: laptop) {
-                        showSystemKeyboard = false
-                        releaseTouches()
+                if laptop {
+                    HingeBand().frame(height: gap)
+                    if mode == .macBook {
+                        MacBookDeckView(send: session.send, openSettings: openSettings,
+                                        generation: touchGeneration)
+                    } else {
+                        mobileDeck
                     }
                 }
-                .background(Color.black)
             }
-        }
-        .overlay {
-            OpenTransition(open: hingeKnown && !closed) { opening = false }
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .transaction(value: opening) { $0.disablesAnimations = true; $0.animation = nil }
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
-        .onHingeChange { _, new in
-            // Losing the outer hierarchy can produce a nil hinge before the inner
-            // hierarchy attaches. Only a real hinge reading opens the laptop.
-            guard let hinge = new.hinge else { return }
-            let next = hinge.status == .closed
-            if next && !closed {
-                showConnection = false
+            .background(alignment: .topLeading) {
+                if !laptop && showSystemKeyboard {
+                    SystemKeyboard(send: session.send, didDismiss: { showSystemKeyboard = false })
+                        .frame(width: 1, height: 1)
+                }
+            }
+            .onChange(of: laptop) {
                 showSystemKeyboard = false
+                releaseTouches()
             }
-            if (closed || !hingeKnown) && !next { opening = true }
-            if next { opening = false }
-            closed = next
-            hingeKnown = true
         }
-        .onChange(of: viewing, initial: true) { _, active in
-            if !active { touchGeneration += 1 }
-            session.setViewing(active)
+        .background(Color.black)
+        .onChange(of: scene.open) {
+            if !scene.open { showConnection = false; showSystemKeyboard = false }
+        }
+        .onChange(of: scene.interactionGeneration) {
+            touchGeneration += 1
+            showSystemKeyboard = false
         }
         .onChange(of: session.connected) {
             touchGeneration += 1
@@ -120,7 +134,7 @@ private struct LaptopView: View {
     private var screen: some View {
         ZStack {
             Color(red: 0.032, green: 0.041, blue: 0.052)
-            DesktopVideoView(session: session, interactionEnabled: viewing && !showConnection && !opening, resetID: touchGeneration)
+            DesktopVideoView(session: session, interactionEnabled: scene.interactive && !showConnection, resetID: touchGeneration)
             if !session.streamReady {
                 Rectangle().fill(
                     RadialGradient(colors: [Color(red: 0.095, green: 0.122, blue: 0.157),
