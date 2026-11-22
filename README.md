@@ -69,6 +69,15 @@ The checks exercise gesture recognition, ANSI key mappings, Mac input events, ha
 
 Both schemes built in Debug and Release with Xcode 27.2. The signed phone app installed and launched on a physical iPhone Duo over Wi-Fi. The signed Mac companion launched on the MacBook. The iOS 27.2 Duo simulator exercised closed cold launch, the partial fold, both keyboard modes, rotation, flat layout, and the pairing sheet. The production simulator app paired to a temporary companion, displayed a decoded synthetic frame, sent a click and ⌘C, paused and resumed across a fold, and forgot the pairing.
 
+A temporary device probe also verified the encrypted transport and H.264 renderer on the physical Duo. It sent a generated input event, encoded a changed 1280 × 720 test image on the Mac, and timed its submission to the Duo renderer. All 14 alternating color frames were checked against the rendered pixels on each route.
+
+| Physical Duo route | Samples after warm-up | Median | Range |
+| --- | ---: | ---: | ---: |
+| Tailscale over Wi-Fi | 12 | 17.9 ms | 15.5–82.7 ms |
+| Tailscale over cellular, Wi-Fi off | 12 | 36.5 ms | 24.1–234.3 ms |
+
+These timings cover generated input, transport, encoding and frame submission. Finger contact, a Mac application’s response, ScreenCaptureKit capture and panel scanout add time to a typing interaction.
+
 Physical desktop control requires the companion’s two privacy grants. To check it end to end, open a blank TextEdit document on the Mac, type from the Duo, try ⌘C and ⌘V, drag the window, scroll, and check brightness and playback. Fold during a drag, reopen, and verify the mouse button is released. Repeat after interrupting Wi-Fi and on cellular with Tailscale connected.
 
 For a tap-to-visible-character measurement, film the Duo at a known high frame rate while typing into that blank document. Count from first finger contact to the first frame showing the new character in the streamed Mac desktop, and multiply by 1,000 divided by the recording fps. Repeat at least ten times per route and report the median with Wi-Fi or cellular conditions. A network ping measures a different interval.
