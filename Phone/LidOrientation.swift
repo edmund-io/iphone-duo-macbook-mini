@@ -59,7 +59,11 @@ struct OpenTransition: UIViewControllerRepresentable {
             super.viewWillTransition(to: size, with: coordinator)
             // Some users finish turning the phone after the hinge has already settled.
             // Cover that later scene rotation too, without interrupting the stream.
-            guard isOpen, link != nil || !coordinator.targetTransform.isIdentity else { return }
+            // Handing a window between Duo displays can swap its axes through a
+            // resize, even when UIKit reports an identity rotation transform.
+            let swapsAxes = previousSize != .zero &&
+                (previousSize.width > previousSize.height) != (size.width > size.height)
+            guard isOpen, link != nil || swapsAxes || !coordinator.targetTransform.isIdentity else { return }
             rotation += 1
             let current = rotation
             rotating = true
@@ -75,7 +79,7 @@ struct OpenTransition: UIViewControllerRepresentable {
         func stop() { link?.invalidate(); link = nil }
 
         @objc private func checkLayout() {
-            guard view.window != nil, !view.bounds.isEmpty else { return }
+            guard let window = view.window, let screen = window.windowScene?.screen, !view.bounds.isEmpty else { return }
             let now = CACurrentMediaTime()
             let crease = view.reservedRegions(kind: .division, options: .includeInactive).first?.frame ?? .zero
             let bounds = view.bounds
@@ -87,8 +91,13 @@ struct OpenTransition: UIViewControllerRepresentable {
                 stableSince = now
             }
             let age = now - openedAt
-            // A resized window can legitimately occupy only one half and have no division.
-            guard (hasCrease && age >= 0.32) || age >= 1.4 else { return }
+            // A small window on the inner display can legitimately miss the crease.
+            // A full-size outer screen can also lack a crease, for as long as iOS
+            // takes to hand off the scene. Never reveal the deck there on a timer.
+            let panel = screen.fixedCoordinateSpace.bounds
+            let windowOnPanel = screen.fixedCoordinateSpace.convert(window.bounds, from: window)
+            let partialWindow = windowOnPanel.width < panel.width - 1 || windowOnPanel.height < panel.height - 1
+            guard (hasCrease && age >= 0.32) || (partialWindow && age >= 1.4) else { return }
             guard !rotating, view.window?.rootViewController?.transitionCoordinator == nil,
                   now - stableSince >= 0.10 else { return }
             stop()
