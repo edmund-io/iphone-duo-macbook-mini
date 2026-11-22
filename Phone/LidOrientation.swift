@@ -48,7 +48,9 @@ struct OpenTransition: UIViewControllerRepresentable {
 
         private func cover() {
             stableSince = CACurrentMediaTime()
-            UIView.performWithoutAnimation { view.backgroundColor = UIColor(white: 0.76, alpha: 1) }
+            // UIKit exposes black corners while it rotates the window surface.
+            // Matching them also hides the outline of the rotating cover.
+            UIView.performWithoutAnimation { view.backgroundColor = .black }
             guard link == nil else { return }
             let link = CADisplayLink(target: self, selector: #selector(checkLayout))
             self.link = link

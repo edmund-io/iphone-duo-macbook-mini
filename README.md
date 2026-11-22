@@ -51,7 +51,7 @@ In full-screen book view, tap a text field on the Mac, then use the keyboard but
 
 For this personal build, the Mac companion checks for macOS’s private DisplayServices brightness functions at runtime and uses them on an adjustable built-in panel. It falls back to sending ordinary brightness keys when the API is unavailable. Future macOS updates can change this behavior. The native key events alone did not adjust the test MacBook’s panel.
 
-The hinge determines the layout on the inner screen, including when open flat. A horizontal crease gives you the laptop layout. A vertical crease gives you the full-screen desktop. Switching between them keeps the stream connected. Folding pauses the stream and fixes the lid artwork in landscape with the outer camera at bottom right. On unfolding, the app resumes the connection and briefly shows plain silver while iOS moves the window to the inner display. The desktop and keyboard appear when the crease and window orientation have settled. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
+The hinge determines the layout on the inner screen, including when open flat. A horizontal crease gives you the laptop layout. A vertical crease gives you the full-screen desktop. Switching between them keeps the stream connected. Folding pauses the stream and fixes the lid artwork in landscape with the outer camera at bottom right. On unfolding, the app resumes the connection and briefly keeps the inner display black while iOS moves the window. The desktop and keyboard appear when the crease and window orientation have settled. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
 
 ## Troubleshooting
 
@@ -74,6 +74,8 @@ The checks exercise keyboard activation timing, trackpad and direct-touch gestur
 ### Touch and fold update
 
 The Release simulator build exercised closed cold launch, a book-style unfold into the full-width desktop, a laptop-style unfold into the split view, and closing from either layout. In both open layouts, taps, double-clicks, dragging, pinch and **Fit** reached the streaming test fixture. UIKit keyboard tests verified that a printable key sends once on first contact, a shortcut can be cancelled by sliding off, and overlapping letter presses both register. System keyboard checks covered Return, Backspace, emoji, and committed marked text.
+
+Two inner-display recordings checked the opening transition on the simulator. Across 61 frames from a laptop-style unfold and 108 frames from a book-style unfold followed by a quarter-turn, the first visible keyboard was already upright. During the quarter-turn the app area stayed black until the laptop layout appeared. On the physical Duo in laptop pose, all four calibration targets landed within 1.63 Mac points at **Fit** and 0.72 points after zooming. Both endpoints of a diagonal drag after zooming landed within 0.66 points.
 
 On the physical Duo, tapping the editor on the upper display and typing on the lower keyboard edited the Mac document. For a repeatable timing check, XCTest tapped the G key on the Duo while the disposable Mac editor changed a visible character. The phone sampled its renderer every 8.3 ms. All 12 taps matched on each route. During the cellular test the Duo reported a cellular connection with Wi-Fi off and connected to the Mac’s Tailscale address. The earlier baseline used hand-operated taps. These measurements end at the changed image in the renderer and exclude physical panel scanout.
 
