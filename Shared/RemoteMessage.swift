@@ -16,6 +16,18 @@ enum MediaKey: String, Codable {
     case brightnessDown, brightnessUp, previous, playPause, next, mute, volumeDown, volumeUp
 }
 
+/// Position within the captured display, from its top-left (0, 0) to bottom-right (1, 1).
+struct DesktopPoint: Codable, Equatable {
+    let x: Double
+    let y: Double
+}
+
+enum DesktopPointerEvent: Codable, Equatable {
+    case click(count: Int)
+    case rightClick, dragBegin, dragMove, dragEnd
+    case scroll(dx: Double, dy: Double, phase: ScrollPhase)
+}
+
 enum InputAction: Codable, Equatable {
     case move(dx: Double, dy: Double)
     case click(count: Int)
@@ -25,11 +37,12 @@ enum InputAction: Codable, Equatable {
     case key(code: UInt16, modifiers: KeyModifiers)
     case text(String)
     case media(MediaKey)
+    case desktop(DesktopPointerEvent, at: DesktopPoint)
 }
 
 enum ControlMessage: Codable, Equatable {
     case hello(device: String)
-    case welcome(mac: String)
+    case welcome(mac: String, directTouch: Bool? = nil)
     case setViewing(Bool)
     case input(InputAction)
     case notice(String?)

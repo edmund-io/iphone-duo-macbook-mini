@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
 struct KeyboardDeck: View {
     let mode: KeyboardMode
     let send: (InputAction) -> Void
+    var openSettings: () -> Void = {}
     @State private var modifiers: KeyModifiers = []
     @State private var caps = false
     @State private var functionKeys = false
@@ -22,11 +24,11 @@ struct KeyboardDeck: View {
 
     private func physical(size: CGSize) -> some View {
         let rows = [DeckKey.functionRow(media: !functionKeys)] + DeckKey.physicalRows
-        let gap = max(2, min(4.5, size.width / 160))
-        let keyHeight = max(1, (size.height - 5 * gap) / 5.77)
+        let gap = max(1, size.width * 0.0054)
+        let keyHeight = max(1, (size.height - 5 * gap) / 6)
         return VStack(spacing: gap) {
             ForEach(rows.indices, id: \.self) { index in
-                row(rows[index], width: size.width, height: index == 0 ? keyHeight * 0.77 : keyHeight, gap: gap, physical: true)
+                row(rows[index], width: size.width, height: keyHeight, gap: gap, physical: true)
             }
         }
     }
@@ -62,17 +64,17 @@ struct KeyboardDeck: View {
                 cap(symbols ? "ABC" : "123", label: symbols ? "Letters" : "Numbers and symbols", height: height,
                     active: symbols, physical: false) { symbols.toggle(); moreSymbols = false }
                     .frame(width: size.width * 0.14)
-                punctuation(",", .special(",", 43), height)
-                cap("space", label: "Space", height: height, active: false, physical: false) { press(.spaceKey) }
-                punctuation(".", .special(".", 47), height)
+                punctuation(.special(",", 43), height)
+                button(.spaceKey, physical: false, height: height)
+                punctuation(.special(".", 47), height)
                 button(.returnKey, physical: false, height: height).frame(width: size.width * 0.17)
             }
         }
         .frame(width: size.width)
     }
 
-    private func punctuation(_ char: String, _ key: DeckKey, _ height: CGFloat) -> some View {
-        cap(char, label: char, height: height, active: false, physical: false) { press(key) }
+    private func punctuation(_ key: DeckKey, _ height: CGFloat) -> some View {
+        button(key, physical: false, height: height)
             .frame(width: max(20, min(42, height * 1.1)))
     }
 
@@ -80,9 +82,10 @@ struct KeyboardDeck: View {
         HStack(spacing: gap) {
             ForEach(characters.indices, id: \.self) { index in
                 let symbol = String(characters[index])
-                cap(symbol, label: symbol, height: height, active: false, physical: false) {
-                    send(DeckKey.action(for: symbol, modifiers: modifiers))
-                    modifiers = []
+                let flags = modifiers
+                cap(symbol, label: symbol, height: height, active: false, physical: false, timing: DeckKey.printableTiming(flags)) {
+                    send(DeckKey.action(for: symbol, modifiers: flags))
+                    modifiers.subtract(flags)
                 }
             }
         }.frame(width: width)
@@ -115,73 +118,211 @@ struct KeyboardDeck: View {
     }
 
     private func button(_ key: DeckKey, physical: Bool, height: CGFloat) -> some View {
+        let flags = modifiers
+        let capsAtStart = caps
         let letter = key.label.count == 1 && key.label.first?.isLetter == true
-        var title = modifiers.contains(.shift) ? (key.shifted ?? key.label) : key.label
-        if letter && !physical { title = caps != modifiers.contains(.shift) ? title.uppercased() : title.lowercased() }
+        var title = key.label
+        if !physical {
+            if flags.contains(.shift) { title = key.shifted ?? title }
+            if letter { title = caps != flags.contains(.shift) ? title.uppercased() : title.lowercased() }
+            if case .key(49) = key.action { title = "space" }
+        }
         let active: Bool
         switch key.action {
-        case .modifier(let flag): active = modifiers.contains(flag)
+        case .modifier(let flag): active = flags.contains(flag)
         case .caps: active = caps
         case .function: active = functionKeys
         default: active = false
         }
-        return cap(title, label: key.spoken ?? key.label, height: height, active: active, physical: physical,
-                   symbol: key.symbol, alternate: physical && !letter && !modifiers.contains(.shift) ? key.shifted : nil) {
-            press(key)
+        return cap(title, label: key.spoken ?? key.label, height: height, active: active,
+                   physical: physical, key: key, timing: key.timing(flags)) {
+            press(key, flags: flags, capsAtStart: capsAtStart)
         }
     }
 
     private func cap(_ title: String, label: String, height: CGFloat, active: Bool,
-                     physical: Bool, symbol: String? = nil, alternate: String? = nil,
+                     physical: Bool, key: DeckKey? = nil, timing: KeyPress.Timing = .up,
                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 0) {
-                if let alternate { Text(alternate).font(.system(size: min(9.5, height * 0.25), weight: .medium)) }
-                if let symbol { Image(systemName: symbol) }
-                else { Text(title).lineLimit(1).minimumScaleFactor(0.55) }
-            }
-            .font(.system(size: min(physical ? 17 : 20, max(8, height * (title.count > 2 ? 0.37 : 0.48))),
-                          weight: physical ? .medium : .regular))
-            .padding(.horizontal, 1)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(KeycapStyle(physical: physical, selected: active))
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
+        DeckCap(title: title, label: label, height: height, selected: active, physical: physical,
+                key: key, timing: timing, activate: action)
     }
 
-    private func press(_ key: DeckKey) {
+    private func press(_ key: DeckKey, flags: KeyModifiers, capsAtStart: Bool) {
         switch key.action {
         case .modifier(let flag):
             if modifiers.contains(flag) { modifiers.remove(flag) } else { modifiers.insert(flag) }
         case .caps: caps.toggle()
         case .function: functionKeys.toggle()
         case .arrows: break
-        case .media(let media): send(.media(media)); modifiers = []
+        case .settings: openSettings()
+        case .media(let media): send(.media(media)); modifiers.subtract(flags)
         case .key(let code), .chord(let code, _):
-            var flags = modifiers
-            if case let .chord(_, required) = key.action { flags.formUnion(required) }
-            if caps, key.label.count == 1, key.label.first?.isLetter == true { flags.formSymmetricDifference(.shift) }
-            send(.key(code: code, modifiers: flags))
-            modifiers = []
+            var outputFlags = flags
+            if case let .chord(_, required) = key.action { outputFlags.formUnion(required) }
+            if capsAtStart, key.label.count == 1, key.label.first?.isLetter == true { outputFlags.formSymmetricDifference(.shift) }
+            send(.key(code: code, modifiers: outputFlags))
+            modifiers.subtract(flags)
         }
     }
 }
 
-private struct KeycapStyle: ButtonStyle {
-    let physical: Bool
+private struct DeckCap: View {
+    let title: String
+    let label: String
+    let height: CGFloat
     let selected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        let dark = Color(red: 0.128, green: 0.135, blue: 0.148)
-        let light = Color(red: 0.951, green: 0.955, blue: 0.965)
-        let depressed = selected || configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: physical ? 4.8 : 6, style: .continuous)
-        return configuration.label
-            .foregroundStyle(physical || depressed ? Color.white : dark)
-            .background(depressed ? Color(red: 0.24, green: 0.36, blue: 0.49) : physical ? dark : light, in: shape)
-            .overlay(shape.strokeBorder(physical ? Color.white.opacity(0.1) : Color.black.opacity(0.13), lineWidth: 0.7))
-            .shadow(color: .black.opacity(configuration.isPressed ? 0 : 0.20), radius: 0.35, y: 0.9)
+    let physical: Bool
+    let key: DeckKey?
+    let timing: KeyPress.Timing
+    let activate: () -> Void
+    @State private var touching = false
+
+    var body: some View {
+        let depressed = touching || selected
+        let shape = RoundedRectangle(cornerRadius: physical ? height * 0.12 : 6, style: .continuous)
+        let dark = Color(red: 0.13, green: 0.13, blue: 0.14)
+        ZStack {
+            if physical, let key {
+                physicalLegend(key)
+            } else {
+                Text(title)
+                    .font(.system(size: min(20, max(8, height * (title.count > 2 ? 0.37 : 0.48)))))
+                    .padding(.horizontal, 1)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.55)
+        .foregroundStyle(physical ? .white.opacity(0.93) : depressed ? .white : dark)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background {
+            if physical {
+                shape.fill(LinearGradient(colors: depressed ? [Color(white: 0.29), Color(white: 0.24)] :
+                                            [Color(white: 0.19), Color(white: 0.135)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            } else {
+                shape.fill(depressed ? Color(red: 0.24, green: 0.36, blue: 0.49) : Color(white: 0.96))
+            }
+        }
+        .overlay(shape.strokeBorder(physical ? .white.opacity(0.115) : .black.opacity(0.13), lineWidth: 0.65))
+        .shadow(color: .black.opacity(touching ? 0 : physical ? 0.82 : 0.20), radius: 0.4, y: 0.75)
+        .accessibilityHidden(true)
+        .overlay {
+            KeyTouchTarget(label: label, selected: selected, timing: timing, highlight: { touching = $0 },
+                           activate: activate)
+        }
+    }
+
+    @ViewBuilder
+    private func physicalLegend(_ key: DeckKey) -> some View {
+        let small = height * 0.205
+        let inset = height * 0.12
+        switch key.action {
+        case .settings:
+            Circle()
+                .fill(LinearGradient(colors: [Color(white: 0.12), Color(white: 0.18)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(Circle().strokeBorder(.black.opacity(0.8), lineWidth: 0.9))
+                .overlay(Circle().inset(by: 1).stroke(.white.opacity(0.11), lineWidth: 0.5))
+                .frame(width: height * 0.64, height: height * 0.64)
+        case .modifier(let flag) where flag != .shift:
+            VStack(alignment: .leading, spacing: 0) {
+                Text(key.label).font(.system(size: height * 0.31))
+                Spacer(minLength: 0)
+                Text(label.lowercased()).font(.system(size: small))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(inset)
+        case .function:
+            HStack(alignment: .bottom, spacing: 2) {
+                Image(systemName: "globe").font(.system(size: height * 0.29))
+                Text("fn").font(.system(size: small))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(inset)
+        case .modifier, .caps, .key(36), .key(48), .key(51), .key(53):
+            let trailing = label == "Right Shift" || title == "return" || title == "delete"
+            Text(title == "⇧" ? "shift" : title)
+                .font(.system(size: height * 0.235))
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: trailing ? .bottomTrailing : .bottomLeading)
+                .padding(inset)
+        default:
+            if let icon = key.symbol, let legend = key.functionLegend {
+                VStack(spacing: height * 0.065) {
+                    Image(systemName: icon).font(.system(size: height * 0.28))
+                    Text(legend).font(.system(size: height * 0.16))
+                }
+            } else if let alt = key.shifted, alt != title {
+                VStack(spacing: height * 0.04) {
+                    Text(alt).font(.system(size: height * 0.245))
+                    Text(title).font(.system(size: height * 0.34))
+                }
+            } else {
+                Text(title).font(.system(size: min(21, height * (title.count > 1 ? 0.27 : 0.37))))
+            }
+        }
+    }
+}
+
+/// The control owns the complete touch sequence. SwiftUI redraws and accessibility
+/// activation do not synthesize a second key when a finger lifts.
+private struct KeyTouchTarget: UIViewRepresentable {
+    let label: String
+    let selected: Bool
+    let timing: KeyPress.Timing
+    let highlight: (Bool) -> Void
+    let activate: () -> Void
+
+    func makeUIView(context: Context) -> Control { Control(frame: .zero) }
+
+    func updateUIView(_ view: Control, context: Context) {
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = label
+        view.accessibilityTraits = selected ? [.button, .selected] : .button
+        view.timing = timing
+        view.highlight = highlight
+        view.activate = activate
+    }
+
+    final class Control: UIControl {
+        var timing = KeyPress.Timing.up
+        var highlight: (Bool) -> Void = { _ in }
+        var activate: () -> Void = {}
+        private var press = KeyPress()
+        private var latchedAction: (() -> Void)?
+
+        override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            latchedAction = activate
+            let fire = press.begin(timing)
+            highlight(press.isHighlighted)
+            if fire { latchedAction?() }
+            return true
+        }
+
+        override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            press.move(inside: bounds.contains(touch.location(in: self)))
+            highlight(press.isHighlighted)
+            return true
+        }
+
+        override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+            let fire = press.end(inside: touch.map { bounds.contains($0.location(in: self)) } ?? false)
+            let action = latchedAction
+            latchedAction = nil
+            highlight(false)
+            if fire { action?() }
+        }
+
+        override func cancelTracking(with event: UIEvent?) {
+            press.cancel()
+            latchedAction = nil
+            highlight(false)
+        }
+
+        override func accessibilityActivate() -> Bool {
+            activate()
+            return true
+        }
     }
 }

@@ -49,23 +49,11 @@ final class MacInput {
             let target = clamp(CGPoint(x: origin.x + dx, y: origin.y + dy))
             mouse(dragging ? .leftMouseDragged : .mouseMoved, at: target, from: origin)
         case let .click(count):
-            guard (1...2).contains(count) else { return }
-            endDrag()
-            let point = currentPoint()
-            eventNumber += 1
-            mouse(.leftMouseDown, at: point, count: count)
-            mouse(.leftMouseUp, at: point, count: count)
+            click(at: currentPoint(), count: count)
         case .rightClick:
-            endDrag()
-            let point = currentPoint()
-            eventNumber += 1
-            mouse(.rightMouseDown, at: point, button: .right)
-            mouse(.rightMouseUp, at: point, button: .right)
+            click(at: currentPoint(), right: true)
         case .dragBegin:
-            guard !dragging else { return }
-            eventNumber += 1
-            mouse(.leftMouseDown, at: currentPoint())
-            dragging = true
+            beginDrag(at: currentPoint())
         case .dragEnd:
             endDrag()
         case let .scroll(dx, dy, phase):
@@ -79,7 +67,67 @@ final class MacInput {
             typeText(string)
         case let .media(key):
             media(key)
+        case let .desktop(event, position):
+            desktop(event, at: position)
         }
+    }
+
+    private func desktop(_ event: DesktopPointerEvent, at position: DesktopPoint) {
+        guard (0...1).contains(position.x), (0...1).contains(position.y),
+              displayBounds.width >= 1, displayBounds.height >= 1 else {
+            if event == .dragEnd { endDrag() }
+            if case let .scroll(_, _, phase) = event, phase == .ended || phase == .cancelled {
+                finishScroll(.cancelled)
+            }
+            return
+        }
+        let point = CGPoint(x: displayBounds.minX + position.x * (displayBounds.width - 1),
+                            y: displayBounds.minY + position.y * (displayBounds.height - 1))
+        switch event {
+        case .click(let count):
+            guard (1...2).contains(count) else { return }
+            placeCursor(at: point)
+            click(at: point, count: count)
+        case .rightClick:
+            placeCursor(at: point)
+            click(at: point, right: true)
+        case .dragBegin:
+            placeCursor(at: point)
+            beginDrag(at: point)
+        case .dragMove:
+            guard dragging else { return }
+            mouse(.leftMouseDragged, at: point, from: currentPoint())
+        case .dragEnd:
+            guard dragging else { return }
+            mouse(.leftMouseUp, at: point)
+            dragging = false
+        case let .scroll(dx, dy, phase):
+            guard dx.isFinite, dy.isFinite else { return }
+            if phase == .began { placeCursor(at: point) }
+            scroll(dx, dy, phase: phase, at: point)
+        }
+    }
+
+    private func placeCursor(at point: CGPoint) {
+        endDrag()
+        let origin = currentPoint()
+        if point != origin { mouse(.mouseMoved, at: point, from: origin) }
+    }
+
+    private func click(at point: CGPoint, count: Int = 1, right: Bool = false) {
+        guard (1...2).contains(count) else { return }
+        endDrag()
+        eventNumber += 1
+        let button: CGMouseButton = right ? .right : .left
+        mouse(right ? .rightMouseDown : .leftMouseDown, at: point, button: button, count: count)
+        mouse(right ? .rightMouseUp : .leftMouseUp, at: point, button: button, count: count)
+    }
+
+    private func beginDrag(at point: CGPoint) {
+        guard !dragging else { return }
+        eventNumber += 1
+        mouse(.leftMouseDown, at: point)
+        dragging = true
     }
 
     func updateDisplay() {
@@ -130,12 +178,12 @@ final class MacInput {
         dragging = false
     }
 
-    private func scroll(_ dx: Double, _ dy: Double, phase: ScrollPhase?) {
+    private func scroll(_ dx: Double, _ dy: Double, phase: ScrollPhase?, at point: CGPoint? = nil) {
         guard !dragging, dx.isFinite, dy.isFinite else { return }
         switch phase {
         case .began:
             finishScroll(.cancelled)
-            scrollAnchor = currentPoint()
+            scrollAnchor = point ?? currentPoint()
             scrollRemainder = .zero
             wheel(x: 0, y: 0, phase: .began)
         case .changed, .ended, .cancelled:

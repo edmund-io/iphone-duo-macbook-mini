@@ -9,13 +9,17 @@ enum SyntheticVideo {
         var packets: [Result<Data, Error>] = []
         let packetLock = NSLock()
         let firstPacket = DispatchSemaphore(value: 0)
-        let encoder = try H264Encoder(width: width, height: height) { packet in
-            packetLock.withLock { packets.append(packet) }
-            firstPacket.signal()
-        }
+        let encoder = try H264Encoder(width: width, height: height)
         let input = try colorFrame(width: width, height: height)
         for i in 0..<count {
-            try encoder.submit(input, at: CMTime(value: Int64(i), timescale: 60), keyframe: keyframes.contains(i))
+            try encoder.submit(input, at: CMTime(value: Int64(i), timescale: 60), keyframe: keyframes.contains(i)) { result in
+                packetLock.withLock {
+                    packets.append(result.flatMap { data in
+                        data.map(Result.success) ?? .failure(DesktopVideoError("VT dropped a fixture frame."))
+                    })
+                }
+                firstPacket.signal()
+            }
             if i == 0, firstPacket.wait(timeout: .now() + 2) != .success {
                 throw DesktopVideoError("The first encoded frame waited for another screen update.")
             }
@@ -24,7 +28,7 @@ enum SyntheticVideo {
         return try packetLock.withLock { try packets.map { try $0.get() } }
     }
 
-    private static func colorFrame(width: Int, height: Int) throws -> CVPixelBuffer {
+    static func colorFrame(width: Int = width, height: Int = height, blue: Bool = false) throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
         guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes, &buffer) == kCVReturnSuccess,
@@ -36,9 +40,9 @@ enum SyntheticVideo {
         for y in 0..<height {
             for x in 0..<width {
                 let i = y * stride + x * 4
-                base[i] = 12
+                base[i] = blue ? 230 : 12
                 base[i + 1] = 12
-                base[i + 2] = 230
+                base[i + 2] = blue ? 12 : 230
                 base[i + 3] = 255
             }
         }
@@ -54,7 +58,7 @@ final class SyntheticVideoVerifier {
 
     deinit { if let decoder { VTDecompressionSessionInvalidate(decoder) } }
 
-    func verify(_ data: Data) throws {
+    func verify(_ data: Data, blue: Bool = false) throws {
         let width = SyntheticVideo.width, height = SyntheticVideo.height
         frameNumber += 1
         let sample = try H264Packet.decode(data, format: &format, timestamp: CMTime(value: frameNumber, timescale: 60))
@@ -76,7 +80,9 @@ final class SyntheticVideoVerifier {
             defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
             if let base = CVPixelBufferGetBaseAddress(image)?.assumingMemoryBound(to: UInt8.self) {
                 let offset = height / 2 * CVPixelBufferGetBytesPerRow(image) + width / 2 * 4
-                matches = base[offset] < 40 && base[offset + 1] < 40 && base[offset + 2] > 190
+                let bright = blue ? 0 : 2
+                let dark = blue ? 2 : 0
+                matches = base[offset + bright] > 190 && base[offset + dark] < 40 && base[offset + 1] < 40
             }
         }
         guard status == noErr, matches else { throw DesktopVideoError("Decoded image failed the pixel check (\(status)).") }

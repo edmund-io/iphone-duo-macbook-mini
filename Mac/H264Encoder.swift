@@ -9,10 +9,8 @@ struct DesktopVideoError: LocalizedError {
 
 final class H264Encoder {
     private let session: VTCompressionSession
-    private let onPacket: (Result<Data, Error>) -> Void
 
-    init(width: Int, height: Int, onPacket: @escaping (Result<Data, Error>) -> Void) throws {
-        self.onPacket = onPacket
+    init(width: Int, height: Int) throws {
         var created: VTCompressionSession?
         let specification = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
         let status = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
@@ -50,15 +48,18 @@ final class H264Encoder {
 
     deinit { VTCompressionSessionInvalidate(session) }
 
-    func submit(_ image: CVPixelBuffer, at timestamp: CMTime, keyframe: Bool) throws {
+    func submit(_ image: CVPixelBuffer, at timestamp: CMTime, keyframe: Bool,
+                completion: @escaping (Result<Data?, Error>) -> Void) throws {
         let properties = keyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         let result = VTCompressionSessionEncodeFrame(session, imageBuffer: image, presentationTimeStamp: timestamp,
                                                      duration: .invalid, frameProperties: properties, infoFlagsOut: nil) {
-            [onPacket] status, flags, sample in
+            status, flags, sample in
             if status != noErr {
-                onPacket(.failure(DesktopVideoError("The screen encoder stopped (\(status)).")))
+                completion(.failure(DesktopVideoError("The screen encoder stopped (\(status)).")))
             } else if !flags.contains(.frameDropped), let sample {
-                onPacket(Result { try H264Packet.encode(sample) })
+                completion(Result { try H264Packet.encode(sample) })
+            } else {
+                completion(.success(nil))
             }
         }
         guard result == noErr else { throw DesktopVideoError("Could not encode a screen frame (\(result)).") }

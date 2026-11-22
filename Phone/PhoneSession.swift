@@ -21,6 +21,7 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var connecting = false
     @Published private(set) var status = "Choose your Mac to pair."
     @Published private(set) var streamReady = false
+    @Published private(set) var supportsDirectTouch = false
     @Published private(set) var nearby: [NearbyMac] = []
     @Published private(set) var discoveryNote: String?
     @Published private(set) var savedName: String?
@@ -169,7 +170,8 @@ final class PhoneSession: ObservableObject {
         channel.onControl = { [weak self, weak channel] message in
             guard let self, let channel, self.link === channel else { return }
             switch message {
-            case .welcome(let mac) where !self.connected:
+            case .welcome(let mac, let directTouch) where !self.connected:
+                self.supportsDirectTouch = directTouch == true
                 self.connected = true
                 self.connecting = false
                 self.tries = 0
@@ -212,6 +214,7 @@ final class PhoneSession: ObservableObject {
             let shouldRetry = self.connected || self.connectionIsAutomatic
             self.link = nil
             self.connected = false
+            self.supportsDirectTouch = false
             self.connecting = false
             self.streamReady = false
             self.video.reset()
@@ -235,6 +238,7 @@ final class PhoneSession: ObservableObject {
 
     func send(_ action: InputAction) {
         guard connected, viewing else { return }
+        if case .desktop = action, !supportsDirectTouch || !streamReady { return }
         link?.send(.input(action))
     }
 
@@ -257,6 +261,7 @@ final class PhoneSession: ObservableObject {
         previous?.send(.input(.releaseAll))
         previous?.close()
         connected = false
+        supportsDirectTouch = false
         connecting = false
         streamReady = false
         hostNotice = nil

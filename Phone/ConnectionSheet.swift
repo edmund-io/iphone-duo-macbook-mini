@@ -3,6 +3,7 @@ import SwiftUI
 struct ConnectionSheet: View {
     @ObservedObject var session: PhoneSession
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("deckKeyboard") private var mode: KeyboardMode = .mobile
     @State private var address = ""
     @State private var pairingKey = ""
     @State private var selectedName: String?
@@ -11,6 +12,12 @@ struct ConnectionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Laptop keyboard") {
+                    Picker("Keyboard layout", selection: $mode) {
+                        ForEach(KeyboardMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
                 if let name = session.savedName {
                     Section("Paired Mac") {
                         LabeledContent(name, value: session.connected ? "Connected" : "Saved")

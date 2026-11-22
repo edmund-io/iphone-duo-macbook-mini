@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct DuoRemoteApp: App {
@@ -11,45 +12,82 @@ private struct LaptopView: View {
     @AppStorage("deckKeyboard") private var mode: KeyboardMode = .mobile
     @State private var hingeKnown = false
     @State private var closed = false
+    @State private var opening = false
     @State private var showConnection = false
     @State private var touchGeneration = 0
+    @State private var showSystemKeyboard = false
 
     private var viewing: Bool { hingeKnown && !closed && phase == .active }
 
     var body: some View {
         Group {
             if closed || !hingeKnown {
-                Lid()
+                LidArtwork()
+                    .ignoresSafeArea()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Closed MacBook lid")
             } else {
                 GeometryReader { geometry in
                     let division = geometry.reservedRegions(kind: .division, options: .includeInactive).first
                     let size = geometry.size
                     let fold = division?.frame ?? .zero
-                    if division?.isActive == true && fold.height > fold.width && fold.midX > 0 && fold.midX < size.width {
-                        HStack(spacing: 0) {
-                            screen.frame(width: max(1, fold.minX))
-                            HingeBand().frame(width: max(2, fold.width))
-                            deck
-                        }
-                    } else {
-                        let useFold = division != nil && fold.width > fold.height && fold.midY > 0 && fold.midY < size.height
-                        let gap = useFold && division?.isActive == true ? max(3, fold.height) : 3
-                        let top = useFold ? fold.midY - gap / 2 : (size.height - gap) / 2
-                        VStack(spacing: 0) {
-                            screen.frame(height: max(1, top))
+                    let hasCrease = (fold.width > fold.height && fold.midY > 0 && fold.midY < size.height)
+                        || (fold.height > fold.width && fold.midX > 0 && fold.midX < size.width)
+                    let laptop = hasCrease ? fold.width > fold.height : size.height >= size.width
+                    let gap = laptop && hasCrease && division?.isActive == true ? max(3, fold.height) : 3
+                    let top = hasCrease ? fold.midY - gap / 2 : (size.height - gap) / 2
+                    VStack(spacing: 0) {
+                        screen
+                            .frame(height: laptop ? max(1, top) : nil)
+                            .overlay(alignment: .topTrailing) {
+                                if !laptop { desktopTools }
+                            }
+                        if laptop {
                             HingeBand().frame(height: gap)
-                            deck
+                            if mode == .macBook {
+                                MacBookDeckView(send: session.send, openSettings: openSettings,
+                                                generation: touchGeneration)
+                            } else {
+                                mobileDeck
+                            }
                         }
+                    }
+                    .background(alignment: .topLeading) {
+                        if !laptop && showSystemKeyboard {
+                            SystemKeyboard(send: session.send, didDismiss: { showSystemKeyboard = false })
+                                .frame(width: 1, height: 1)
+                        }
+                    }
+                    .opacity(opening ? 0 : 1)
+                    .allowsHitTesting(!opening)
+                    .onChange(of: laptop) {
+                        showSystemKeyboard = false
+                        releaseTouches()
                     }
                 }
                 .background(Color.black)
             }
         }
+        .overlay {
+            OpenTransition(open: hingeKnown && !closed) { opening = false }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .transaction(value: opening) { $0.disablesAnimations = true; $0.animation = nil }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onHingeChange { _, new in
-            let next = new.hinge?.status == .closed
-            if next && !closed { showConnection = false }
+            // Losing the outer hierarchy can produce a nil hinge before the inner
+            // hierarchy attaches. Only a real hinge reading opens the laptop.
+            guard let hinge = new.hinge else { return }
+            let next = hinge.status == .closed
+            if next && !closed {
+                showConnection = false
+                showSystemKeyboard = false
+            }
+            if (closed || !hingeKnown) && !next { opening = true }
+            if next { opening = false }
             closed = next
             hingeKnown = true
         }
@@ -57,9 +95,20 @@ private struct LaptopView: View {
             if !active { touchGeneration += 1 }
             session.setViewing(active)
         }
-        .onChange(of: session.connected) { touchGeneration += 1 }
-        .onChange(of: mode) { releaseTouches() }
-        .onChange(of: showConnection) { if showConnection { releaseTouches() } }
+        .onChange(of: session.connected) {
+            touchGeneration += 1
+            if !session.connected { showSystemKeyboard = false }
+        }
+        .onChange(of: mode) {
+            releaseTouches()
+            showConnection = false
+        }
+        .onChange(of: showConnection) {
+            if showConnection {
+                showSystemKeyboard = false
+                releaseTouches()
+            }
+        }
         .sheet(isPresented: $showConnection) { ConnectionSheet(session: session) }
     }
 
@@ -71,7 +120,7 @@ private struct LaptopView: View {
     private var screen: some View {
         ZStack {
             Color(red: 0.032, green: 0.041, blue: 0.052)
-            DesktopVideoView(video: session.video)
+            DesktopVideoView(session: session, interactionEnabled: viewing && !showConnection && !opening, resetID: touchGeneration)
             if !session.streamReady {
                 Rectangle().fill(
                     RadialGradient(colors: [Color(red: 0.095, green: 0.122, blue: 0.157),
@@ -97,7 +146,7 @@ private struct LaptopView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .overlay(alignment: .bottom) {
-            if session.streamReady, let notice = session.hostNotice {
+            if session.streamReady, let notice = session.hostNotice ?? (session.supportsDirectTouch ? nil : "Update Mac Companion to use direct touch.") {
                 Button { showConnection = true } label: {
                     Label(notice, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption.weight(.medium)).multilineTextAlignment(.leading)
@@ -111,14 +160,38 @@ private struct LaptopView: View {
         .accessibilityIdentifier("remoteDisplay")
     }
 
-    private var deck: some View {
+    private func openSettings() { showConnection = true }
+
+    private var desktopTools: some View {
+        HStack(spacing: 2) {
+            if session.streamReady {
+                Button {
+                    showSystemKeyboard.toggle()
+                } label: {
+                    Image(systemName: showSystemKeyboard ? "keyboard.chevron.compact.down" : "keyboard")
+                        .frame(width: 42, height: 42)
+                }
+                .accessibilityLabel(showSystemKeyboard ? "Hide iPhone keyboard" : "Show iPhone keyboard")
+            }
+            Button(action: openSettings) {
+                Image(systemName: "slider.horizontal.3").frame(width: 42, height: 42)
+            }
+            .accessibilityLabel("Connection and keyboard settings")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .background(.black.opacity(0.72), in: Capsule())
+        .padding(6)
+    }
+
+    private var mobileDeck: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let pad = max(4, min(13, size.width * 0.018))
             let gap = max(3, min(9, size.height * 0.022))
             let bar = max(24, min(36, size.height * 0.11))
             let usable = max(4, size.height - pad * 2 - bar - gap * 2)
-            let keyboardHeight = min(usable * (mode == .mobile ? 0.66 : 0.65), mode == .mobile ? 243 : 251)
+            let keyboardHeight = min(usable * 0.66, 243)
             VStack(spacing: gap) {
                 HStack {
                     Picker("Keyboard layout", selection: $mode) {
@@ -142,7 +215,7 @@ private struct LaptopView: View {
                     .accessibilityValue(session.status)
                 }
                 .frame(height: bar)
-                KeyboardDeck(mode: mode, send: session.send)
+                KeyboardDeck(mode: .mobile, send: session.send)
                     .frame(height: keyboardHeight)
                     .id(touchGeneration)
                 Trackpad(send: session.send)
@@ -171,35 +244,5 @@ private struct HingeBand: View {
     var body: some View {
         Color(white: 0.115).overlay(Rectangle().strokeBorder(.black.opacity(0.3), lineWidth: 0.6))
             .accessibilityHidden(true)
-    }
-}
-
-private struct Lid: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(stops: [
-                .init(color: Color(white: 0.64), location: 0),
-                .init(color: Color(white: 0.83), location: 0.38),
-                .init(color: Color(white: 0.74), location: 0.68),
-                .init(color: Color(white: 0.62), location: 1)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing)
-            GeometryReader { geometry in
-                Image(systemName: "apple.logo")
-                    .font(.system(size: min(geometry.size.width, geometry.size.height) * 0.18, weight: .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .white.opacity(0.85), radius: 7)
-                    .shadow(color: .white.opacity(0.50), radius: 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .ignoresSafeArea()
-        .overlay(alignment: .bottom) {
-            Text("Unfold to use your Mac")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Color(white: 0.25))
-                .padding(.bottom, 20)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Closed MacBook lid. Unfold to use your Mac.")
     }
 }

@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 import Network
 
@@ -7,28 +8,54 @@ import Network
 @MainActor
 struct SessionCheck {
     static func main() async throws {
-        let frames = try SyntheticVideo.packets(count: 7, keyframes: [0, 6])
-        guard frames.count == 7 else { throw DesktopVideoError("Incomplete video fixture.") }
+        try checkFrameReservations()
+        try await checkDroppedFrameWakeup()
+        let red = try SyntheticVideo.colorFrame()
+        let blue = try SyntheticVideo.colorFrame(blue: true)
         let key = try DuoNetwork.newKey()
         let parameters = DuoNetwork.parameters(key: key)
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters)
         let host = HostTransport()
         var hostMessages: [ControlMessage] = []
-        var pressure: [Bool] = []
-        var requests = 0
+        var capture: DesktopStreamOutput?
+        var stream: UInt64?
+        var captureError: Error?
+        func stopCapture() {
+            if let stream { host.video.endStream(stream) }
+            stream = nil
+            capture?.invalidate()
+            capture = nil
+        }
+        func startCapture() throws {
+            stopCapture()
+            let id = host.video.beginStream()
+            stream = id
+            capture = try DesktopStreamOutput(width: SyntheticVideo.width, height: SyntheticVideo.height,
+                                              window: host.video, streamID: id) { result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case let .success((frame, data)): host.sendEncoded(data, reserved: frame)
+                    case .failure(let error): captureError = error
+                    }
+                }
+            }
+        }
+        func offer(_ raw: CVPixelBuffer) {
+            if let capture { capture.queue.sync { capture.offer(raw) } }
+        }
         var disconnections = 0
         host.onMessage = { message in
             hostMessages.append(message)
             switch message {
             case .hello: host.send(.welcome(mac: "Loopback"))
-            case .setViewing(false): host.send(.streamPaused)
+            case .setViewing(false): stopCapture(); host.send(.streamPaused)
+            case .setViewing(true): do { try startCapture() } catch { captureError = error }
             default: break
             }
         }
-        host.onVideoBackpressure = { pressure.append($0) }
-        host.onNeedsKeyframe = { requests += 1 }
-        host.onDisconnect = { disconnections += 1 }
+        host.onVideoOpportunity = { capture?.submitLatestIfPossible() }
+        host.onDisconnect = { disconnections += 1; stopCapture() }
         try host.start(key: key, listenerOverride: listener)
         defer { host.stop() }
         try await wait("listener readiness") { if case .ready = listener.state { true } else { false } }
@@ -57,41 +84,46 @@ struct SessionCheck {
         try await wait("Mac welcome") { controls == [.welcome(mac: "Loopback")] }
         let actions: [ControlMessage] = [
             .setViewing(true), .input(.dragBegin), .input(.move(dx: 4, dy: 6)),
-            .input(.dragEnd), .input(.key(code: 0, modifiers: .command)), .input(.releaseAll)
+            .input(.dragEnd), .input(.key(code: 0, modifiers: .command)),
+            .input(.desktop(.click(count: 1), at: DesktopPoint(x: 0.3, y: 0.7))),
+            .input(.desktop(.dragBegin, at: DesktopPoint(x: 0.3, y: 0.7))),
+            .input(.desktop(.dragMove, at: DesktopPoint(x: 0.6, y: 0.2))),
+            .input(.desktop(.dragEnd, at: DesktopPoint(x: 0.6, y: 0.2))), .input(.releaseAll)
         ]
         actions.forEach(client.send)
         try await wait("ordered input including release") { hostMessages == [.hello(device: "Test Duo")] + actions }
 
-        // Hold the four ACKs to force the production sender to discard a delta;
-        // it must ask for a sync frame and suppress subsequent dependent frames.
-        for frame in frames.prefix(5) { host.sendFrame(frame) }
-        try await wait("four frame limit") { received.count == 4 }
-        guard pressure == [true], received.map(\.payload) == Array(frames.prefix(4)) else {
-            throw DesktopVideoError("Frame contents or window limit mismatch.")
-        }
+        // The real capture stage encodes only four units until the phone grants
+        // credit. Of the 100 raw replacements while full, only the last (blue) survives.
         let viewer = SyntheticVideoVerifier()
-        for frame in received {
-            try viewer.verify(frame.payload)
-            client.acknowledge(frame.sequence)
+        for i in 1...4 {
+            offer(red)
+            try await wait("four occupied slots") { received.count == i || captureError != nil }
+            if let captureError { throw captureError }
+            try viewer.verify(received[i - 1].payload)
         }
-        try await wait("backpressure recovery keyframe request") { pressure == [true, false] && requests > 0 }
-        host.sendFrame(frames[5])
-        host.sendFrame(frames[6])
-        try await wait("fresh IDR") { received.count == 5 }
-        guard received[4].payload == frames[6] else { throw DesktopVideoError("Forwarded a broken dependent frame.") }
-        try SyntheticVideoVerifier().verify(received[4].payload)
-        client.acknowledge(received[4].sequence)
+        for _ in 0..<99 { offer(red) }
+        offer(blue)
+        client.acknowledge(received[0].sequence)
+        try await wait("newest raw desktop after ACK") { received.count == 5 }
+        try viewer.verify(received[4].payload, blue: true)
+        for frame in received.dropFirst() { client.acknowledge(frame.sequence) }
+
+        // A phone decoder reset must work even when no new screen update arrives.
+        client.send(.requestKeyframe)
+        try await wait("static screen refresh") { received.count == 6 }
+        guard H264Packet.isKeyframe(received[5].payload) else { throw DesktopVideoError("Missing recovery IDR.") }
+        try SyntheticVideoVerifier().verify(received[5].payload, blue: true)
+        client.acknowledge(received[5].sequence)
 
         client.send(.setViewing(false))
         try await wait("pause acknowledgement") { controls.last == .streamPaused }
         client.send(.setViewing(true))
-        let requestsBeforeResume = requests
-        client.send(.requestKeyframe)
-        try await wait("view resume") { hostMessages.last == .setViewing(true) && requests > requestsBeforeResume }
-        host.sendFrame(frames[0])
-        try await wait("resume frame") { received.count == 6 }
-        try SyntheticVideoVerifier().verify(received[5].payload)
-        client.acknowledge(received[5].sequence)
+        try await wait("view resume") { capture != nil }
+        offer(red)
+        try await wait("resume frame") { received.count == 7 }
+        try SyntheticVideoVerifier().verify(received[6].payload)
+        client.acknowledge(received[6].sequence)
         client.close()
         try await wait("disconnect cleanup") { disconnections == 1 }
 
@@ -104,12 +136,67 @@ struct SessionCheck {
         replacement.start()
         defer { replacement.close() }
         try await wait("second authenticated session") { restored }
-        host.sendFrame(frames[1])
-        host.sendFrame(frames[0])
+        replacement.send(.setViewing(true))
+        try await wait("new capture") { capture != nil }
+        offer(red)
         try await wait("new connection starts with a keyframe") { fresh != nil }
         guard let fresh, H264Packet.isKeyframe(fresh) else { throw DesktopVideoError("New session started on a delta.") }
         try SyntheticVideoVerifier().verify(fresh)
         print("Loopback session passed: wrong-key rejection, handshake, ordered controls, decoded video, ACK backpressure, pause/resume, reconnect.")
+    }
+
+    private static func checkDroppedFrameWakeup() async throws {
+        let host = HostTransport()
+        let stream = host.video.beginStream()
+        guard let first = host.video.reserve(stream: stream, newPixels: true) else {
+            throw DesktopVideoError("Missing initial reservation.")
+        }
+        var replacement: VideoFrameWindow.Reservation?
+        host.onVideoOpportunity = {
+            replacement = host.video.reserve(stream: stream, newPixels: false)
+        }
+        host.sendEncoded(nil, reserved: first)
+        try await wait("dropped initial image retried without another capture or ACK") { replacement != nil }
+        guard replacement?.forceKeyframe == true else { throw DesktopVideoError("A dropped IDR resumed on a delta.") }
+        host.video.endStream(stream)
+    }
+
+    private static func checkFrameReservations() throws {
+        let window = VideoFrameWindow()
+        var stream = window.beginStream()
+        let idr = Data([1]), delta = Data([0])
+        func reserve(_ newPixels: Bool = true) throws -> VideoFrameWindow.Reservation {
+            guard let frame = window.reserve(stream: stream, newPixels: newPixels) else {
+                throw DesktopVideoError("No expected encoder credit.")
+            }
+            return frame
+        }
+        let first = try reserve(false)
+        guard first.forceKeyframe, window.reserve(stream: stream, newPixels: true) == nil,
+              !window.finish(first, packet: nil) else { throw DesktopVideoError("Dropped initial IDR did not release its slot.") }
+        let initial = try reserve(false)
+        guard initial.forceKeyframe, window.finish(initial, packet: idr) else { throw DesktopVideoError("Initial sync failed.") }
+        let pending = try (0..<3).map { _ in try reserve() }
+        guard pending.allSatisfy({ !$0.forceKeyframe }), window.reserve(stream: stream, newPixels: true) == nil,
+              window.requestKeyframe(), !window.requestKeyframe() else { throw DesktopVideoError("Admission or recovery count failed.") }
+        for frame in pending {
+            guard !window.finish(frame, packet: delta) else { throw DesktopVideoError("Sent an obsolete reference chain.") }
+        }
+        let recovery = try reserve(false)
+        guard recovery.forceKeyframe, !window.requestKeyframe(),
+              window.reserve(stream: stream, newPixels: true) == nil,
+              window.finish(recovery, packet: idr) else { throw DesktopVideoError("A recovery encoded multiple IDRs.") }
+        let stale = try reserve()
+        let previous = stream
+        window.endStream(previous)
+        stream = window.beginStream()
+        guard window.reserve(stream: previous, newPixels: true) == nil, !window.finish(stale, packet: delta),
+              window.acknowledge(initial.sequence), !window.acknowledge(initial.sequence) else {
+            throw DesktopVideoError("Stale output or duplicate ACK consumed credit.")
+        }
+        let resumed = try reserve(false)
+        guard window.finish(resumed, packet: idr), window.acknowledge(recovery.sequence),
+              window.reserve(stream: stream, newPixels: false) == nil else { throw DesktopVideoError("Stream restart credit leaked.") }
     }
 
     private static func wait(_ step: String, until ready: () -> Bool) async throws {

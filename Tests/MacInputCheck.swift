@@ -81,6 +81,34 @@ struct MacInputCheck {
         let failed = DisplayBrightness(read: { _ in 0.5 }, write: { _, _ in false })
         MacInput(brightness: failed, post: { events.append($0) }).handle(.media(.brightnessUp))
         precondition(events.count == 4)
+        checkDesktopCoordinates()
         print("Verified cursor, drag, clicks, scroll, shortcut chords, Unicode, brightness and media using captured events.")
+    }
+
+    @MainActor private static func checkDesktopCoordinates() {
+        var events: [CGEvent] = []
+        let input = MacInput(cursor: { CGPoint(x: 30, y: 20) },
+                             bounds: { CGRect(x: -1600, y: -90, width: 1600, height: 900) },
+                             brightness: nil, post: { events.append($0) })
+        let first = DesktopPoint(x: 0, y: 0), last = DesktopPoint(x: 1, y: 1)
+        input.handle(.desktop(.click(count: 1), at: DesktopPoint(x: .nan, y: 0)))
+        input.handle(.desktop(.rightClick, at: DesktopPoint(x: 1.01, y: 0)))
+        precondition(events.isEmpty)
+        input.handle(.desktop(.click(count: 2), at: first))
+        precondition(events.suffix(2).map(\.type) == [.leftMouseDown, .leftMouseUp])
+        precondition(events.last?.location == CGPoint(x: -1600, y: -90))
+        precondition(events.last?.getIntegerValueField(.mouseEventClickState) == 2)
+        events.removeAll()
+        input.handle(.desktop(.dragBegin, at: first))
+        input.handle(.desktop(.dragMove, at: last))
+        input.releaseAll()
+        precondition(events.map(\.type) == [.leftMouseDown, .leftMouseDragged, .leftMouseUp])
+        precondition(events.last?.location == CGPoint(x: -1, y: 809))
+        events.removeAll()
+        input.handle(.desktop(.scroll(dx: 0, dy: 3, phase: .began), at: first))
+        input.handle(.desktop(.scroll(dx: 0, dy: 2, phase: .changed), at: last))
+        input.handle(.desktop(.scroll(dx: 0, dy: 0, phase: .ended), at: last))
+        let wheels = events.filter { $0.type == .scrollWheel }
+        precondition(wheels.count == 4 && wheels.allSatisfy { $0.location == CGPoint(x: -1600, y: -90) })
     }
 }

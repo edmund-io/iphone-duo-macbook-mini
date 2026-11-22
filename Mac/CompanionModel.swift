@@ -49,8 +49,7 @@ final class CompanionModel: NSObject, ObservableObject {
             self?.listening = false
             self?.problem = "Could not listen for the Duo. \(error)"
         }
-        transport.onNeedsKeyframe = { [weak self] in self?.capture?.requestKeyframe() }
-        transport.onVideoBackpressure = { [weak self] in self?.capture?.setBackpressured($0) }
+        transport.onVideoOpportunity = { [weak self] in self?.capture?.submitLatestIfPossible() }
 
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -249,7 +248,7 @@ final class CompanionModel: NSObject, ObservableObject {
             let name = String(device.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
             peer = name.isEmpty ? "iPhone Duo" : name
             problem = nil
-            transport.send(.welcome(mac: Self.computerName))
+            transport.send(.welcome(mac: Self.computerName, directTouch: true))
         case let .setViewing(viewing):
             guard peer != nil else { return }
             if viewing && !wantsVideo { input.updateDisplay() }
@@ -266,8 +265,6 @@ final class CompanionModel: NSObject, ObservableObject {
             if action == .releaseAll { input.releaseAll(); return }
             guard wantsVideo, streaming, inputAccess else { return }
             input.handle(action)
-        case .requestKeyframe:
-            capture?.requestKeyframe()
         default: break
         }
     }
@@ -292,18 +289,18 @@ final class CompanionModel: NSObject, ObservableObject {
 
     func startCaptureIfNeeded() {
         guard capture == nil, wantsVideo, screenAccess, sessionAvailable, peer != nil else { return }
-        let next = DesktopCapture()
+        let next = DesktopCapture(window: transport.video)
         capture = next
         problem = nil
         Task { [self, next] in
+            guard capture === next else { return }
             do {
-                try await next.start { [weak self, weak next] data in
+                try await next.start { [weak self, weak next] frame, data in
                     guard let self, let next, self.capture === next else { return }
-                    if !self.streaming {
+                    if self.transport.sendEncoded(data, reserved: frame), !self.streaming {
                         self.streaming = true
                         self.sendPermissionNotice()
                     }
-                    self.transport.sendFrame(data)
                 } onError: { [weak self, weak next] error in
                     guard let self, let next, self.capture === next else { return }
                     self.captureFailed(error)

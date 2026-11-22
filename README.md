@@ -1,10 +1,12 @@
 # iPhone Duo MacBook Remote
 
-Duo Remote puts your MacBook’s live desktop above the fold and a keyboard and trackpad below it. Close the Duo while the app is open and the outer display becomes a silver MacBook lid. The Mac keeps running your apps and playing their sound.
+Open the Duo like a laptop to put your MacBook’s live desktop above the keyboard and trackpad. Tap a Mac text field on the upper screen and type on the lower deck. Turn the Duo like a book to use the entire inner display as a touch desktop. Closing the Duo shows a silver MacBook lid with a glowing Apple logo. The Mac keeps running your apps and playing their sound.
 
 The project contains two native Swift apps. **Duo Remote** runs on the phone. **Mac Companion** lives in the Mac menu bar and captures the built-in display, including its cursor. They use a private pairing key, an encrypted connection, and hardware-encoded H.264. At home they connect over Wi-Fi. Away, they can use your own Tailscale network.
 
-<img src="Docs/open-keyboard.jpg" width="235" alt="Open Duo with the Mac connection screen above the MacBook keyboard and trackpad"> <img src="Docs/closed-lid.jpg" width="315" alt="Closed Duo showing the illuminated Apple logo on a silver lid">
+<img src="Docs/open-keyboard.jpg" width="215" alt="Touch desktop above the replica MacBook keyboard and trackpad"> <img src="Docs/book-desktop.jpg" width="275" alt="Full-screen touch desktop in book pose"> <img src="Docs/closed-lid.jpg" width="225" alt="Landscape silver lid with an illuminated Apple logo and the camera at bottom right">
+
+The open views show a sample desktop streamed to the simulator. On the paired phone, this area shows the selected Mac’s live display.
 
 ## Run on your devices
 
@@ -22,7 +24,7 @@ You need Xcode 27.2, an iPhone Duo with iOS 27.1 or later, and an Apple silicon 
 3. Choose the **Mac Companion** scheme, select **My Mac**, and press **Run**. Open its laptop icon in the menu bar. Allow **Screen Recording** for video and **Accessibility** for input. If macOS offers **Quit & Reopen**, use it. Allow **Local Network** if prompted. The companion has its own streaming service, so macOS Screen Sharing can stay off.
 4. Choose **Duo Remote**, select your unlocked Duo, and press **Run**. Enable **Developer Mode** on the phone if Xcode asks. You can also run the iPhone Duo simulator to explore the layout and simulated poses.
 5. Put the devices on the same Wi-Fi and unfold the phone. Tap **Choose Mac**, select the nearby Mac, and enter the key from **Show pairing key** or **Copy key** in the companion. Allow Local Network on the Duo. Tap **Connect**. The desktop appears above the controls.
-6. Subsequent sessions use the remembered pairing. Use the laptop button next to the keyboard picker to **Reconnect**, enter an address, or **Forget Mac**. **Stop sharing** on the Mac immediately closes the connection. Replacing the key invalidates the previous pairing.
+6. Subsequent sessions use the remembered pairing. Open settings using the laptop button on the Mobile deck, the round top-right key on the MacBook deck, or the sliders button in book view. From there you can **Reconnect**, enter an address, or **Forget Mac**. **Stop sharing** on the Mac immediately closes the connection. Replacing the key invalidates the previous pairing.
 
 To keep the Mac companion running after quitting Xcode, copy the signed Mac app from Xcode’s Products folder to a stable Applications folder and launch that copy. Run one copy at a time. Its **Show app in Finder** action helps identify the exact copy to allow in Privacy & Security.
 
@@ -32,22 +34,24 @@ Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so
 
 ## Controls
 
-| On the Duo | On the Mac |
+| On the desktop image in either open layout | On the Mac |
 | --- | --- |
-| Slide one finger | Move the pointer |
-| Tap or double-tap | Click or double-click |
+| Tap or double-tap | Click or double-click at that location |
+| Drag with one finger | Drag a window or select text |
 | Tap with two fingers | Right-click |
-| Slide with two fingers | Scroll |
-| Hold one finger still, then move it | Drag until you lift |
-| Tap a modifier, then a key | Send a shortcut, such as ⌘C or ⌘V |
-| Close the Duo | Release held input and pause video |
-| Unfold the Duo | Restore the desktop or reconnect |
+| Slide two fingers together | Scroll the content under your fingers |
+| Pinch, then move both fingers during the pinch | Zoom and reposition the view locally, up to 4× |
+| Tap **Fit** | Return to the whole desktop |
 
-**Mobile** is the default keyboard. **123** opens numbers and symbols. **MacBook** provides a US ANSI layout with a number row, arrow cluster, and hardware keys. Its **fn** key switches between hardware controls and F1–F12. Brightness, playback and volume act on the Mac and follow the active player and audio output. The keyboard choice persists between launches.
+Touches starting in a black margin are ignored. In laptop pose, zoom affects only the desktop pane. The lower trackpad moves the pointer relative to its current position. Tap to click, double-tap to double-click, use two fingers to right-click or scroll, and hold a finger still before moving to drag. Changing layout, folding the phone or leaving the app releases held input.
+
+**Mobile** is the default keyboard. Tap **123** for numbers and symbols. **MacBook** provides a US ANSI layout with dual legends, six staggered rows, hardware controls and inverted-T arrows. Tap **fn** to switch between hardware controls and F1–F12. Use the round key at the top right for connection and layout settings. The keyboard choice persists. Tap a modifier followed by a letter for shortcuts such as ⌘C. A plain printable key sends once on finger-down. A shortcut or hardware action fires when you lift inside the key.
+
+In full-screen book view, tap a text field on the Mac, then use the keyboard button on the Duo to bring up the iPhone system keyboard. Return, Backspace, and committed composed text go to the Mac. The sliders button opens connection settings. Direct touch requires the updated companion. Existing pairings work across this update.
 
 For this personal build, the Mac companion checks for macOS’s private DisplayServices brightness functions at runtime and uses them on an adjustable built-in panel. It falls back to sending ordinary brightness keys when the API is unavailable. Future macOS updates can change this behavior. The native key events alone did not adjust the test MacBook’s panel.
 
-In laptop pose the two panes follow the hinge. When flat, the desktop stays above the controls. Rotating a partially folded Duo into book pose puts one pane on each side of the crease. The silver lid and **“Unfold to use your Mac”** appear while the app is in the foreground. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
+The hinge determines the layout on the inner screen, including when open flat. A horizontal crease gives you the laptop layout. A vertical crease gives you the full-screen desktop. Switching between them keeps the stream connected. Folding pauses the stream and fixes the lid artwork in landscape with the outer camera at bottom right. Unfolding resumes capture or reconnects. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
 
 ## Troubleshooting
 
@@ -55,7 +59,7 @@ In laptop pose the two panes follow the hinge. When flat, the desktop stays abov
 - **Connected with a blank desktop:** Check the Screen Recording permission for the running copy of Mac Companion and wake or unlock the Mac. Use **Retry screen capture** in the menu if shown.
 - **Video works but input doesn’t:** Check Accessibility for the same app copy. If System Settings shows the grant enabled and the companion still shows **Allow…**, quit and reopen the companion from the same location. This was necessary on the test Mac after the first grant. The host accepts controls while actively sharing the signed-in session.
 - **Pairing fails:** Copy the current key again. After replacing the key on the Mac, use **Forget Mac** on the Duo and pair again.
-- **Video pauses on a weak connection:** Capture targets up to 60 fps with a 1,600-pixel longest edge. The host skips stale frames when the link fills and requests a fresh keyframe when needed. Tailscale routes and cellular latency vary. [Tailscale connection types](https://tailscale.com/docs/reference/connection-types)
+- **Video pauses on a weak connection:** Capture targets up to 60 fps with a 1,600-pixel longest edge. The host reserves capacity before encoding and retains the newest raw image while all four frame slots are occupied. A decoder recovery request produces one fresh keyframe. Tailscale routes and cellular latency vary. [Tailscale connection types](https://tailscale.com/docs/reference/connection-types)
 
 ## Verify a build
 
@@ -65,7 +69,13 @@ xcodebuild -project DuoRemote.xcodeproj -scheme 'Duo Remote' -destination 'platf
 ./Scripts/test.sh
 ```
 
-The checks exercise gesture recognition, ANSI key mappings, Mac input events, hardware H.264 encoding and decoding, and the encrypted session on loopback. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
+The checks exercise keyboard activation timing, trackpad and direct-touch gestures, zoomed coordinate mapping, mixed-version pairing messages, Mac input events, hardware H.264 encoding and decoding, and the encrypted session under backpressure on loopback. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
+
+### Touch and fold update
+
+The Release simulator build exercised closed cold launch, a book-style unfold into the full-width desktop, a laptop-style unfold into the split view, and closing from either layout. In both open layouts, taps, double-clicks, dragging, pinch and **Fit** reached the streaming test fixture. UIKit keyboard tests verified that a printable key sends once on first contact, a shortcut can be cancelled by sliding off, and overlapping letter presses both register. System keyboard checks covered Return, Backspace, emoji, and committed marked text.
+
+To measure the effect of encoder backpressure alone, a loopback test supplied 120 moving images over two seconds with a 90 ms delayed acknowledgement and 28 ms delayed callback. Across two runs per build, the old pipeline encoded 103–104 frames and delivered 64, including 31 keyframes. The updated pipeline encoded and delivered 63 frames, including three keyframes. The 95th-percentile gap between received frames went from **97–98 ms to 60–63 ms**. With no injected delay it was 19–20 ms on both builds. This test used a synthetic 320 × 180 image over local TLS.
 
 ### Device checks on November 22, 2026
 

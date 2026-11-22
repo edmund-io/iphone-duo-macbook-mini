@@ -5,13 +5,18 @@ import ScreenCaptureKit
 
 @MainActor
 final class DesktopCapture {
+    private let window: VideoFrameWindow
+    private var windowStream: UInt64?
     private var generation = 0
+    init(window: VideoFrameWindow) { self.window = window }
     private var stream: SCStream?
     private var output: DesktopStreamOutput?
 
-    func start(onFrame: @escaping (Data) -> Void, onError: @escaping (String) -> Void) async throws {
+    func start(onFrame: @escaping (VideoFrameWindow.Reservation, Data?) -> Void, onError: @escaping (String) -> Void) async throws {
         stop()
         let run = generation
+        let streamID = window.beginStream()
+        windowStream = streamID
         let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard run == generation else { throw CancellationError() }
         let displayID = CompanionDisplay.preferredID()
@@ -33,11 +38,11 @@ final class DesktopCapture {
         config.showsCursor = true
         config.capturesAudio = false
 
-        let output = try DesktopStreamOutput(width: config.width, height: config.height) { [weak self] result in
+        let output = try DesktopStreamOutput(width: config.width, height: config.height, window: window, streamID: streamID) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == run else { return }
                 switch result {
-                case .success(let packet): onFrame(packet)
+                case let .success((frame, packet)): onFrame(frame, packet)
                 case .failure(let error):
                     self.stop()
                     onError(error.localizedDescription)
@@ -60,11 +65,12 @@ final class DesktopCapture {
         }
     }
 
-    func requestKeyframe() { output?.requestKeyframe() }
-    func setBackpressured(_ blocked: Bool) { output?.setBackpressured(blocked) }
+    func submitLatestIfPossible() { output?.submitLatestIfPossible() }
 
     func stop() {
         generation += 1
+        if let windowStream { window.endStream(windowStream) }
+        windowStream = nil
         output?.invalidate()
         output = nil
         if let stream { Task { try? await stream.stopCapture() } }
@@ -72,19 +78,22 @@ final class DesktopCapture {
     }
 }
 
-private final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "DuoRemote.desktop-capture", qos: .userInteractive)
-    private let onPacket: (Result<Data, Error>) -> Void
+    private let window: VideoFrameWindow
+    private let streamID: UInt64
+    private let onPacket: (Result<(VideoFrameWindow.Reservation, Data?), Error>) -> Void
     private var encoder: H264Encoder?
     private var latest: CVPixelBuffer?
     private var hasNewPixels = false
-    private var requiresKeyframe = true
-    private var blocked = false
     private var lastTimestamp = CMTime.invalid
 
-    init(width: Int, height: Int, onPacket: @escaping (Result<Data, Error>) -> Void) throws {
+    init(width: Int, height: Int, window: VideoFrameWindow, streamID: UInt64,
+         onPacket: @escaping (Result<(VideoFrameWindow.Reservation, Data?), Error>) -> Void) throws {
+        self.window = window
+        self.streamID = streamID
         self.onPacket = onPacket
-        encoder = try H264Encoder(width: width, height: height, onPacket: onPacket)
+        encoder = try H264Encoder(width: width, height: height)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) { onPacket(.failure(error)) }
@@ -97,13 +106,19 @@ private final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDeleg
         switch status {
         case .complete, .started:
             guard let image = sample.imageBuffer else { return }
-            latest = image
-            hasNewPixels = true
-            submitLatest()
+            offer(image)
         case .blank, .suspended:
             onPacket(.failure(DesktopVideoError("The Mac display stopped sharing. Wake or unlock the Mac and reconnect.")))
         default: break
         }
+    }
+
+    // Called on the sample queue; replacements never enter the codec while its slots are occupied.
+    func offer(_ image: CVPixelBuffer) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        latest = image
+        hasNewPixels = true
+        submitLatest()
     }
 
     func invalidate() {
@@ -113,31 +128,30 @@ private final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDeleg
         }
     }
 
-    func requestKeyframe() {
-        queue.async {
-            self.requiresKeyframe = true
-            self.submitLatest()
-        }
-    }
-
-    func setBackpressured(_ value: Bool) {
-        queue.async {
-            self.blocked = value
-            if !value { self.submitLatest() }
-        }
+    func submitLatestIfPossible() {
+        queue.async { self.submitLatest() }
     }
 
     private func submitLatest() {
-        guard !blocked, let encoder, let latest, hasNewPixels || requiresKeyframe else { return }
+        guard let encoder, let latest, let frame = window.reserve(stream: streamID, newPixels: hasNewPixels) else { return }
         let clock = CMClock.hostTimeClock.time
         // A refresh can reuse the last captured pixels, but the encoder still needs a later timestamp.
         let now = lastTimestamp.isValid && clock <= lastTimestamp
             ? CMTimeAdd(lastTimestamp, CMTime(value: 1, timescale: 1_000_000_000)) : clock
         lastTimestamp = now
         do {
-            try encoder.submit(latest, at: now, keyframe: requiresKeyframe)
             hasNewPixels = false
-            requiresKeyframe = false
+            try encoder.submit(latest, at: now, keyframe: frame.forceKeyframe) { [weak self, onPacket] result in
+                if case .success(nil) = result, let self {
+                    // Mark the last change for retry before the main actor releases its slot.
+                    self.queue.async {
+                        if self.lastTimestamp == now { self.hasNewPixels = true }
+                        onPacket(.success((frame, nil)))
+                    }
+                } else {
+                    onPacket(result.map { (frame, $0) })
+                }
+            }
         } catch {
             onPacket(.failure(error))
         }

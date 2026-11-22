@@ -43,9 +43,40 @@ enum DeckCheck {
         precondition(DeckKey.action(for: "1", modifiers: .command) == .key(code: 18, modifiers: .command))
         precondition(DeckKey.action(for: "?", modifiers: .command) == .key(code: 44, modifiers: [.command, .shift]))
         precondition(DeckKey.action(for: "€", modifiers: []) == .text("€"))
-        precondition(DeckKey.functionRow(media: false).count == 13)
+        precondition(DeckKey.functionRow(media: false).count == 14)
         let functionKeys = DeckKey.functionRow(media: true)
         precondition(functionKeys.contains { if case .media(.playPause) = $0.action { return true }; return false })
-        print("Trackpad gestures, cancellation, and ANSI keyboard mappings passed.")
+        guard case .settings = functionKeys.last?.action else { preconditionFailure("Missing settings cap") }
+        precondition(functionKeys.map { $0.timing([]) }.allSatisfy { $0 == .up })
+        precondition(functionKeys.compactMap(\.functionLegend) == (1...12).map { "F" + String($0) })
+
+        let letters = DeckKey.rows.joined()
+        precondition(letters.allSatisfy { $0.timing([]) == .down && $0.timing(.shift) == .down })
+        precondition(physicalKeys.first { $0.label == "space" || $0.spoken == "Space" }?.timing([]) == .down)
+        for modifier in [KeyModifiers.command, .control, .option, [.command, .shift]] {
+            precondition(letters.allSatisfy { $0.timing(modifier) == .up })
+            precondition(DeckKey.printableTiming(modifier) == .up)
+        }
+        for control in [DeckKey.deleteKey, .returnKey, .commandKey, .capsKey, .fnKey] {
+            precondition(control.timing([]) == .up)
+        }
+        var touch = KeyPress()
+        precondition(touch.begin(.down))
+        precondition(!touch.begin(.up)) // Layout/selected modifiers can change mid-touch.
+        touch.move(inside: true)
+        precondition(!touch.end(inside: true))
+        precondition(!touch.end(inside: true))
+        precondition(!touch.begin(.up))
+        precondition(touch.end(inside: true))
+        precondition(!touch.begin(.up))
+        touch.move(inside: false)
+        touch.move(inside: true)
+        precondition(!touch.isHighlighted && !touch.end(inside: true))
+        precondition(!touch.begin(.up))
+        touch.cancel()
+        precondition(!touch.end(inside: true))
+        precondition(!touch.begin(.up))
+        precondition(!touch.end(inside: false))
+        print("Trackpad gestures, key timing, slide-off cancellation, and ANSI deck mappings passed.")
     }
 }
