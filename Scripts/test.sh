@@ -7,7 +7,7 @@ trap 'rm -rf "$build_dir"' EXIT
 xcrun swiftc Shared/RemoteMessage.swift Phone/GestureEngine.swift Phone/KeyboardKeys.swift \
     Tests/DeckCheck.swift -o "$build_dir/deck"
 "$build_dir/deck"
-xcrun swiftc Shared/RemoteMessage.swift Mac/MacInput.swift Tests/MacInputCheck.swift \
+xcrun swiftc Shared/RemoteMessage.swift Mac/DisplayBrightness.swift Mac/MacInput.swift Tests/MacInputCheck.swift \
     -o "$build_dir/input"
 "$build_dir/input"
 xcrun swiftc -O Shared/H264Packet.swift Mac/H264Encoder.swift Tests/SyntheticVideo.swift \

@@ -10,7 +10,7 @@ struct MacInputCheck {
         var events: [CGEvent] = []
         let input = MacInput(cursor: { CGPoint(x: 10, y: 12) },
                              bounds: { CGRect(x: 0, y: 0, width: 200, height: 100) },
-                             post: { events.append($0) })
+                             brightness: nil, post: { events.append($0) })
         input.handle(.move(dx: 3.5, dy: -.infinity))
         precondition(events.isEmpty)
         input.handle(.move(dx: 0.5, dy: -0.5))
@@ -59,6 +59,28 @@ struct MacInputCheck {
         precondition(events.count == 16)
         let codes = events.compactMap { NSEvent(cgEvent: $0)?.data1 }
         precondition(codes[0] == 0x30a00 && codes[1] == 0x30b00 && codes[2] == 0x20a00)
+        var level: Float = 0.5
+        var writes: [Float] = []
+        let adjustable = DisplayBrightness(read: { _ in level }, write: { _, value in
+            level = value
+            writes.append(value)
+            return true
+        })
+        events.removeAll()
+        let direct = MacInput(brightness: adjustable, post: { events.append($0) })
+        direct.handle(.media(.brightnessDown))
+        direct.handle(.media(.brightnessUp))
+        precondition(writes == [0.4375, 0.5] && events.isEmpty)
+        level = 0.99
+        direct.handle(.media(.brightnessUp))
+        direct.handle(.media(.brightnessUp))
+        precondition(level == 1 && writes.count == 3)
+        level = .nan
+        direct.handle(.media(.brightnessDown))
+        precondition(events.count == 2 && writes.count == 3)
+        let failed = DisplayBrightness(read: { _ in 0.5 }, write: { _, _ in false })
+        MacInput(brightness: failed, post: { events.append($0) }).handle(.media(.brightnessUp))
+        precondition(events.count == 4)
         print("Verified cursor, drag, clicks, scroll, shortcut chords, Unicode, brightness and media using captured events.")
     }
 }

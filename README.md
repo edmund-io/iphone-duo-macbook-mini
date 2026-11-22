@@ -45,13 +45,15 @@ Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so
 
 **Mobile** is the default keyboard. **123** opens numbers and symbols. **MacBook** provides a US ANSI layout with a number row, arrow cluster, and hardware keys. Its **fn** key switches between hardware controls and F1–F12. Brightness, playback and volume act on the Mac and follow the active player and audio output. The keyboard choice persists between launches.
 
+For this personal build, the Mac companion checks for macOS’s private DisplayServices brightness functions at runtime and uses them on an adjustable built-in panel. It falls back to sending ordinary brightness keys when the API is unavailable. Future macOS updates can change this behavior. The native key events alone did not adjust the test MacBook’s panel.
+
 In laptop pose the two panes follow the hinge. When flat, the desktop stays above the controls. Rotating a partially folded Duo into book pose puts one pane on each side of the crease. The silver lid and **“Unfold to use your Mac”** appear while the app is in the foreground. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
 
 ## Troubleshooting
 
 - **No nearby Mac:** Check that sharing is on, both devices allow Local Network, and the network permits peer traffic. Try **Address** with an address from the companion. For cellular, connect Tailscale on both devices and use the Tailscale address.
 - **Connected with a blank desktop:** Check the Screen Recording permission for the running copy of Mac Companion and wake or unlock the Mac. Use **Retry screen capture** in the menu if shown.
-- **Video works but input doesn’t:** Check Accessibility for the same app copy. The host accepts controls while actively sharing the signed-in session.
+- **Video works but input doesn’t:** Check Accessibility for the same app copy. If System Settings shows the grant enabled and the companion still shows **Allow…**, quit and reopen the companion from the same location. This was necessary on the test Mac after the first grant. The host accepts controls while actively sharing the signed-in session.
 - **Pairing fails:** Copy the current key again. After replacing the key on the Mac, use **Forget Mac** on the Duo and pair again.
 - **Video pauses on a weak connection:** Capture targets up to 60 fps with a 1,600-pixel longest edge. The host skips stale frames when the link fills and requests a fresh keyframe when needed. Tailscale routes and cellular latency vary. [Tailscale connection types](https://tailscale.com/docs/reference/connection-types)
 
@@ -69,6 +71,15 @@ The checks exercise gesture recognition, ANSI key mappings, Mac input events, ha
 
 Both schemes built in Debug and Release with Xcode 27.2. The signed phone app installed and launched on a physical iPhone Duo over Wi-Fi. The signed Mac companion launched on the MacBook. The iOS 27.2 Duo simulator exercised closed cold launch, the partial fold, both keyboard modes, rotation, flat layout, and the pairing sheet. The production simulator app paired to a temporary companion, displayed a decoded synthetic frame, sent a click and ⌘C, paused and resumed across a fold, and forgot the pairing.
 
+The physical Duo also connected to the signed Mac companion and streamed its real desktop. With a disposable Mac window in focus, a touch on the Duo’s G key changed a large A/B character. The instrumented build timestamped the touch, the normal key activation, and the first changed image reported by the Duo’s display renderer. The display was sampled about every 8.4 ms; physical panel scanout is outside the measurement.
+
+| Physical typing route | Matched taps | Finger down → changed character, median (range) | Key activation → changed character, median (range) |
+| --- | ---: | ---: | ---: |
+| Home Wi-Fi | 14 | 158 ms (138–221) | 65 ms (56–140) |
+| Tailscale over cellular, Wi-Fi off | 10 | 221 ms (151–342) | 144 ms (82–257) |
+
+The Mac independently recorded all 24 matched character changes. Three additional activations lacked a matched visual change before the next tap or timeout and were excluded. Finger-down includes the time spent touching the key before SwiftUI activates it. These results reflect one MacBook, one Duo and the network conditions during these runs.
+
 A temporary device probe also verified the encrypted transport and H.264 renderer on the physical Duo. It sent a generated input event, encoded a changed 1280 × 720 test image on the Mac, and timed its submission to the Duo renderer. All 14 alternating color frames were checked against the rendered pixels on each route.
 
 | Physical Duo route | Samples after warm-up | Median | Range |
@@ -78,6 +89,8 @@ A temporary device probe also verified the encrypted transport and H.264 rendere
 
 These timings cover generated input, transport, encoding and frame submission. Finger contact, a Mac application’s response, ScreenCaptureKit capture and panel scanout add time to a typing interaction.
 
-Physical desktop control requires the companion’s two privacy grants. To check it end to end, open a blank TextEdit document on the Mac, type from the Duo, try ⌘C and ⌘V, drag the window, scroll, and check brightness and playback. Fold during a drag, reopen, and verify the mouse button is released. Repeat after interrupting Wi-Fi and on cellular with Tailscale connected.
+The physical keyboard path typed `Duo42` into a disposable Mac editor. Selecting, copying, moving the caret and pasting with the MacBook layout produced exactly `Duo42Duo42`. The test used a private pasteboard to preserve the user’s clipboard. A replay of the phone’s trackpad contacts moved a Mac window by 48 × 24 points and scrolled the document by 54 points. Pausing the session during a held drag released the Mac mouse button, and the desktop resumed afterward. Volume moved from 75% to 69% and back to 75% while preserving the original mute state. The MacBook’s effective built-in panel brightness moved from 100% to 93.75% and back to 100%.
+
+To repeat the live checks, open a blank TextEdit document on the Mac, type from the Duo, try ⌘C and ⌘V, drag the window, scroll, and check brightness and playback. Fold during a drag, reopen, and verify the mouse button is released. Repeat after interrupting Wi-Fi and on cellular with Tailscale connected.
 
 For a tap-to-visible-character measurement, film the Duo at a known high frame rate while typing into that blank document. Count from first finger contact to the first frame showing the new character in the streamed Mac desktop, and multiply by 1,000 divided by the recording fps. Repeat at least ten times per route and report the median with Wi-Fi or cellular conditions. A network ping measures a different interval.

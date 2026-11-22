@@ -21,6 +21,7 @@ final class MacInput {
     private let cursor: () -> CGPoint
     private let bounds: () -> CGRect
     private var displayBounds: CGRect
+    private let brightness: DisplayBrightness?
     private let post: (CGEvent) -> Void
     private var lastPoint: CGPoint?
     private var lastMove: TimeInterval = 0
@@ -31,10 +32,12 @@ final class MacInput {
 
     init(cursor: @escaping () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero },
          bounds: @escaping () -> CGRect = { CGDisplayBounds(CompanionDisplay.preferredID()) },
+         brightness: DisplayBrightness? = .system,
          post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
         self.cursor = cursor
         self.bounds = bounds
         self.displayBounds = bounds()
+        self.brightness = brightness
         self.post = post
     }
 
@@ -223,8 +226,10 @@ final class MacInput {
     private func media(_ key: MediaKey) {
         let code: Int32
         switch key {
-        case .brightnessDown: code = NX_KEYTYPE_BRIGHTNESS_DOWN
-        case .brightnessUp: code = NX_KEYTYPE_BRIGHTNESS_UP
+        case .brightnessDown, .brightnessUp:
+            let up = key == .brightnessUp
+            if brightness?.step(up: up, on: CompanionDisplay.preferredID()) == true { return }
+            code = up ? NX_KEYTYPE_BRIGHTNESS_UP : NX_KEYTYPE_BRIGHTNESS_DOWN
         case .previous: code = NX_KEYTYPE_PREVIOUS
         case .playPause: code = NX_KEYTYPE_PLAY
         case .next: code = NX_KEYTYPE_NEXT
