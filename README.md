@@ -51,7 +51,7 @@ In full-screen book view, tap a text field on the Mac, then use the keyboard but
 
 For this personal build, the Mac companion checks for macOS’s private DisplayServices brightness functions at runtime and uses them on an adjustable built-in panel. It falls back to sending ordinary brightness keys when the API is unavailable. Future macOS updates can change this behavior. The native key events alone did not adjust the test MacBook’s panel.
 
-The hinge determines the layout on the inner screen, including when open flat. A horizontal crease gives you the laptop layout. A vertical crease gives you the full-screen desktop. Switching between them keeps the stream connected. Folding pauses the stream and fixes the lid artwork in landscape with the outer camera at bottom right. Unfolding resumes capture or reconnects. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
+The hinge determines the layout on the inner screen, including when open flat. A horizontal crease gives you the laptop layout. A vertical crease gives you the full-screen desktop. Switching between them keeps the stream connected. Folding pauses the stream and fixes the lid artwork in landscape with the outer camera at bottom right. On unfolding, the app resumes the connection and briefly shows plain silver while iOS moves the window to the inner display. The desktop and keyboard appear when the crease and window orientation have settled. [Apple’s Duo guide](https://developer.apple.com/iphone-duo/prepare/)
 
 ## Troubleshooting
 
@@ -75,7 +75,27 @@ The checks exercise keyboard activation timing, trackpad and direct-touch gestur
 
 The Release simulator build exercised closed cold launch, a book-style unfold into the full-width desktop, a laptop-style unfold into the split view, and closing from either layout. In both open layouts, taps, double-clicks, dragging, pinch and **Fit** reached the streaming test fixture. UIKit keyboard tests verified that a printable key sends once on first contact, a shortcut can be cancelled by sliding off, and overlapping letter presses both register. System keyboard checks covered Return, Backspace, emoji, and committed marked text.
 
+On the physical Duo, tapping the editor on the upper display and typing on the lower keyboard edited the Mac document. For a repeatable timing check, XCTest tapped the G key on the Duo while the disposable Mac editor changed a visible character. The phone sampled its renderer every 8.3 ms. All 12 taps matched on each route. During the cellular test the Duo reported a cellular connection with Wi-Fi off and connected to the Mac’s Tailscale address. The earlier baseline used hand-operated taps. These measurements end at the changed image in the renderer and exclude physical panel scanout.
+
+| Route | Earlier finger-down median | Updated finger-down median (range) | Updated activation-to-image median |
+| --- | ---: | ---: | ---: |
+| Locally discovered Mac on home Wi-Fi | 158 ms | **72.7 ms** (61.4–98.0) | 50.7 ms |
+| Tailscale over cellular | 221 ms | **124.2 ms** (95.9–213.7) | 104.7 ms |
+
 To measure the effect of encoder backpressure alone, a loopback test supplied 120 moving images over two seconds with a 90 ms delayed acknowledgement and 28 ms delayed callback. Across two runs per build, the old pipeline encoded 103–104 frames and delivered 64, including 31 keyframes. The updated pipeline encoded and delivered 63 frames, including three keyframes. The 95th-percentile gap between received frames went from **97–98 ms to 60–63 ms**. With no injected delay it was 19–20 ms on both builds. This test used a synthetic 320 × 180 image over local TLS.
+
+On the physical Duo, a three-second contact replay for each gesture exercised the production touch and trackpad handlers against a real Mac window and scroll view. Both motion runs used the saved Tailscale address. The phone sampled changes in the displayed desktop. Median frame gaps were 16.7–16.8 ms.
+
+| Gesture | Wi-Fi gaps | Wi-Fi 95th percentile | Cellular gaps | Cellular 95th percentile |
+| --- | ---: | ---: | ---: | ---: |
+| Direct window drag | 131 | 49.7 ms | 120 | 83.2 ms |
+| Trackpad window drag | 136 | 33.4 ms | 108 | 83.3 ms |
+| Direct two-finger scroll | 134 | 41.7 ms | 115 | 83.3 ms |
+| Trackpad two-finger scroll | 127 | 74.3 ms | 118 | 83.3 ms |
+
+A separate hand-operated Wi-Fi run recorded 255 changed-image intervals during trackpad drags and 143 during trackpad scrolling. Median gaps were 16.7 ms for both, with 95th-percentile gaps of 83.3 ms and 50.0 ms respectively. A pause in finger or content movement can contribute to the gap between visibly different frames.
+
+On cellular, 19% of offered capture frames arrived while all four encoder or network slots were occupied. Repeating the motion test with a 3 Mbps encoder target gave 83–100 ms 95th-percentile frame gaps and 22% occupancy at capacity. Both runs used about 1 Mbps for this desktop. The lower-target run had a faster typing median (102.5 ms for 12 taps), but it did not improve motion consistently. The shipped encoder keeps the original target of up to 8 Mbps.
 
 ### Device checks on November 22, 2026
 
