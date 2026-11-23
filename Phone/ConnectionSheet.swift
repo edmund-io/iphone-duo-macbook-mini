@@ -4,6 +4,7 @@ struct ConnectionSheet: View {
     @ObservedObject var session: PhoneSession
     @Environment(\.dismiss) private var dismiss
     @AppStorage("deckKeyboard") private var mode: KeyboardMode = .mobile
+    @AppStorage("desktopTouchMode") private var touchMode: DesktopTouchMode = .tablet
     @State private var address = ""
     @State private var pairingKey = ""
     @State private var selectedName: String?
@@ -17,6 +18,13 @@ struct ConnectionSheet: View {
                         ForEach(KeyboardMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                }
+                Section {
+                    Picker("Desktop touch", selection: $touchMode) {
+                        ForEach(DesktopTouchMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                } header: { Text("Desktop touch") } footer: {
+                    Text(touchMode == .tablet ? "Swipe to scroll. Hold briefly, then move to drag." : "Drag with one finger. Scroll with two fingers.")
                 }
                 if let name = session.savedName {
                     Section("Paired Mac") {
@@ -67,7 +75,7 @@ struct ConnectionSheet: View {
                         session.pair(nearbyMac: useAddress ? nil : selectedMac, address: address, enteredKey: pairingKey)
                     }.disabled(session.pairingManually || (useAddress ? address.isEmpty : selectedMac == nil))
                 } header: { Text("Pairing") } footer: { Text("Copy the pairing key from the Mac Companion menu on your Mac.") }
-                Section { Text(session.status).font(.callout) }
+                Section { Text(session.displayStatus).font(.callout) }
             }
             .navigationTitle("Connect to Mac")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

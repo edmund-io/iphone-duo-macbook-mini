@@ -1,6 +1,11 @@
 import CoreGraphics
 import Foundation
 
+enum DesktopTouchMode: String, CaseIterable {
+    case tablet = "Tablet"
+    case pointer = "Pointer"
+}
+
 /// All touch locations and display frames are in the video surface's local coordinates.
 struct DesktopViewport {
     let bounds: CGRect
@@ -51,11 +56,11 @@ struct DesktopViewport {
 }
 
 struct DesktopGestures {
-    private enum Phase { case idle, one, drag, two, scroll, pinch, finishingRightTap, ignored }
+    private enum Phase { case idle, one, drag, oneScroll, two, twoScroll, pinch, pan, finishingRightTap, ignored }
+    private(set) var mode: DesktopTouchMode
     private var phase = Phase.idle
     private var contacts: [Int: CGPoint] = [:]
     private var starts: [Int: CGPoint] = [:]
-    private var firstPoint: DesktopPoint?
     private var anchor: DesktopPoint?
     private var initialSpan: CGFloat = 0
     private var previousSpan: CGFloat = 0
@@ -65,6 +70,9 @@ struct DesktopGestures {
     private var previousTap: (CGPoint, TimeInterval)?
     private var rightTapPossible = false
     private static let tapSlop: CGFloat = 6
+    private static let holdDuration: TimeInterval = 0.46
+
+    init(mode: DesktopTouchMode = .tablet) { self.mode = mode }
 
     private var center: CGPoint {
         let total = contacts.values.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
@@ -82,21 +90,22 @@ struct DesktopGestures {
         if wasEmpty { beganAt = time }
         contacts.merge(added) { old, _ in old }
         if contacts.count == 1, wasEmpty, let point = added.values.first {
-            firstPoint = viewport.point(at: point)
+            anchor = viewport.point(at: point)
+            previousCenter = point
             starts = contacts
-            phase = firstPoint == nil ? .ignored : .one
-            if firstPoint == nil { previousTap = nil }
+            phase = anchor == nil ? .ignored : .one
+            if anchor == nil { previousTap = nil }
             return []
         }
         previousTap = nil
         let releases = endRemoteGesture(cancelled: true)
-        guard contacts.count == 2, (wasEmpty || phase == .one || phase == .drag),
+        guard contacts.count == 2, (wasEmpty || phase == .one || phase == .drag || phase == .oneScroll),
               contacts.values.allSatisfy({ viewport.point(at: $0) != nil }) else {
             phase = .ignored
             return releases
         }
+        rightTapPossible = wasEmpty || phase == .one
         phase = .two
-        rightTapPossible = true
         starts = contacts
         initialCenter = center
         previousCenter = initialCenter
@@ -106,20 +115,25 @@ struct DesktopGestures {
         return releases
     }
 
-    mutating func move(_ changed: [Int: CGPoint], viewport: inout DesktopViewport) -> [InputAction] {
+    mutating func move(_ changed: [Int: CGPoint], at time: TimeInterval, viewport: inout DesktopViewport) -> [InputAction] {
         for (id, location) in changed where contacts[id] != nil { contacts[id] = location }
         switch phase {
-        case .one, .drag:
-            guard let location = contacts.values.first, let start = starts.values.first, let firstPoint,
+        case .one, .drag, .oneScroll:
+            guard let location = contacts.values.first, let start = starts.values.first, let anchor,
                   let current = viewport.point(at: location, clamp: true) else { return [] }
             if phase == .one {
                 guard Self.distance(start, location) > Self.tapSlop else { return [] }
-                phase = .drag
                 previousTap = nil
-                return [.desktop(.dragBegin, at: firstPoint), .desktop(.dragMove, at: current)]
+                if mode == .tablet, time < beganAt + Self.holdDuration {
+                    phase = .oneScroll
+                    return scroll(to: location, anchor: anchor, phase: .began)
+                }
+                phase = .drag
+                return [.desktop(.dragBegin, at: anchor), .desktop(.dragMove, at: current)]
             }
+            if phase == .oneScroll { return scroll(to: location, anchor: anchor, phase: .changed) }
             return [.desktop(.dragMove, at: current)]
-        case .two, .scroll, .pinch:
+        case .two, .twoScroll, .pinch, .pan:
             guard contacts.count == 2, let anchor else { return [] }
             let midpoint = center, separation = span
             var scrollPhase = ScrollPhase.changed
@@ -138,18 +152,18 @@ struct DesktopGestures {
                 if spread > max(8, initialSpan * 0.055), spread > travel * 0.9 {
                     phase = .pinch
                 } else if movingTogether, travel > Self.tapSlop {
-                    phase = .scroll
+                    phase = mode == .tablet && viewport.zoom > 1 ? .pan : .twoScroll
                     scrollPhase = .began
                 } else { return [] }
             }
-            defer { previousCenter = midpoint; previousSpan = separation }
-            if phase == .pinch {
-                viewport.pinch(from: previousCenter, to: midpoint, scale: previousSpan > 0 ? separation / previousSpan : 1)
-                return []
+            if phase == .twoScroll {
+                return scroll(to: midpoint, anchor: anchor, phase: scrollPhase)
             }
-            let delta = CGVector(dx: midpoint.x - previousCenter.x, dy: midpoint.y - previousCenter.y)
-            guard delta != .zero else { return [] }
-            return [.desktop(.scroll(dx: delta.dx, dy: delta.dy, phase: scrollPhase), at: anchor)]
+            let scale = phase == .pinch && previousSpan > 0 ? separation / previousSpan : 1
+            viewport.pinch(from: previousCenter, to: midpoint, scale: scale)
+            previousCenter = midpoint
+            previousSpan = separation
+            return []
         case .finishingRightTap:
             if contacts.contains(where: { id, p in starts[id].map { Self.distance($0, p) > Self.tapSlop } ?? false }) {
                 phase = .ignored
@@ -162,11 +176,11 @@ struct DesktopGestures {
     mutating func end(_ lifted: [Int: CGPoint], at time: TimeInterval, viewport: inout DesktopViewport) -> [InputAction] {
         guard !lifted.isEmpty, lifted.keys.contains(where: { contacts[$0] != nil }) else { return [] }
         var actions: [InputAction] = []
-        if lifted.contains(where: { contacts[$0.key] != $0.value }) { actions = move(lifted, viewport: &viewport) }
+        if lifted.contains(where: { contacts[$0.key] != $0.value }) { actions = move(lifted, at: time, viewport: &viewport) }
         let before = phase
         if before == .drag, let p = contacts.values.first, let end = viewport.point(at: p, clamp: true) {
             actions.append(.desktop(.dragEnd, at: end))
-        } else if before == .scroll { actions += endRemoteGesture(cancelled: false) }
+        } else { actions += endRemoteGesture(cancelled: false) }
         let rightTap = rightTapPossible && (before == .two || before == .finishingRightTap) && time - beganAt <= 0.38 &&
             contacts.allSatisfy { id, p in starts[id].map { Self.distance($0, p) <= Self.tapSlop } ?? false }
         for id in lifted.keys { contacts.removeValue(forKey: id) }
@@ -174,7 +188,8 @@ struct DesktopGestures {
             phase = rightTap ? .finishingRightTap : .ignored
             return actions
         }
-        if before == .one, let location = lifted.values.first, let point = viewport.point(at: location) {
+        if before == .one, (mode == .pointer || time < beganAt + Self.holdDuration),
+           let location = lifted.values.first, let point = viewport.point(at: location) {
             let double = previousTap.map { time - $0.1 <= 0.34 && Self.distance(location, $0.0) <= 24 } ?? false
             actions.append(.desktop(.click(count: double ? 2 : 1), at: point))
             previousTap = double ? nil : (location, time)
@@ -188,12 +203,29 @@ struct DesktopGestures {
 
     mutating func cancel() -> [InputAction] {
         let releases = endRemoteGesture(cancelled: true)
-        self = DesktopGestures()
+        self = DesktopGestures(mode: mode)
         return releases
     }
 
+    mutating func setMode(_ newMode: DesktopTouchMode) -> [InputAction] {
+        guard newMode != mode else { return [] }
+        let releases = endRemoteGesture(cancelled: true)
+        mode = newMode
+        previousTap = nil
+        // Contacts already on the glass belong to the old mode until they all lift.
+        phase = contacts.isEmpty ? .idle : .ignored
+        return releases
+    }
+
+    private mutating func scroll(to location: CGPoint, anchor: DesktopPoint, phase: ScrollPhase) -> [InputAction] {
+        let dx = location.x - previousCenter.x, dy = location.y - previousCenter.y
+        previousCenter = location
+        guard dx != 0 || dy != 0 else { return [] }
+        return [.desktop(.scroll(dx: dx, dy: dy, phase: phase), at: anchor)]
+    }
+
     private func endRemoteGesture(cancelled: Bool) -> [InputAction] {
-        if phase == .scroll, let anchor {
+        if (phase == .oneScroll || phase == .twoScroll), let anchor {
             return [.desktop(.scroll(dx: 0, dy: 0, phase: cancelled ? .cancelled : .ended), at: anchor)]
         }
         return phase == .drag ? [.releaseAll] : []

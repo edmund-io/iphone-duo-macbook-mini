@@ -17,6 +17,6 @@ xcrun swiftc -O Shared/H264Packet.swift Mac/H264Encoder.swift Tests/SyntheticVid
     Tests/VideoCodecCheck.swift -o "$build_dir/video"
 "$build_dir/video"
 xcrun swiftc -O Shared/*.swift Mac/HostTransport.swift Mac/H264Encoder.swift Mac/DesktopCapture.swift \
-    Mac/MacInput.swift Mac/DisplayBrightness.swift \
+    Mac/MacInput.swift Mac/DisplayBrightness.swift Mac/DisplayWake.swift \
     Tests/SyntheticVideo.swift Tests/SessionCheck.swift -o "$build_dir/session"
 "$build_dir/session"

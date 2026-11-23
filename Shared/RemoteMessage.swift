@@ -40,9 +40,15 @@ enum InputAction: Codable, Equatable {
     case desktop(DesktopPointerEvent, at: DesktopPoint)
 }
 
+enum RemoteWakeState: String, Codable {
+    case waking, ready, locked, unavailable
+}
+
 enum ControlMessage: Codable, Equatable {
     case hello(device: String)
-    case welcome(mac: String, directTouch: Bool? = nil)
+    case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil)
+    case wakeDisplay
+    case wakeStatus(state: RemoteWakeState)
     case setViewing(Bool)
     case input(InputAction)
     case notice(String?)

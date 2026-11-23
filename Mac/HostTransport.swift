@@ -140,7 +140,7 @@ final class HostTransport {
                 self.peer = channel
             } else {
                 switch message {
-                case .input, .setViewing: break
+                case .input, .setViewing, .wakeDisplay: break
                 case .requestKeyframe:
                     if self.video.requestKeyframe() { self.onVideoOpportunity?() }
                     return

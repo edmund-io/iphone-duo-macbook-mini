@@ -8,6 +8,8 @@ import Network
 @MainActor
 struct SessionCheck {
     static func main() async throws {
+        try checkWakeCompatibility()
+        try checkDisplayAvailability()
         try checkFrameReservations()
         try await checkDroppedFrameWakeup()
         let red = try SyntheticVideo.colorFrame()
@@ -45,10 +47,15 @@ struct SessionCheck {
             if let capture { capture.queue.sync { capture.offer(raw) } }
         }
         var disconnections = 0
+        let welcome = ControlMessage.welcome(mac: "Loopback", directTouch: true, wakeDisplay: true)
         host.onMessage = { message in
             hostMessages.append(message)
             switch message {
-            case .hello: host.send(.welcome(mac: "Loopback"))
+            case .hello: host.send(welcome)
+            case .wakeDisplay:
+                // Stand in for power management. The real TLS channel carries both replies.
+                host.send(.wakeStatus(state: .waking))
+                host.send(.wakeStatus(state: .ready))
             case .setViewing(false): stopCapture(); host.send(.streamPaused)
             case .setViewing(true): do { try startCapture() } catch { captureError = error }
             default: break
@@ -67,11 +74,23 @@ struct SessionCheck {
         let bad = peer(try DuoNetwork.newKey())
         var badAuthenticated = false
         var badClosed = false
-        bad.onReady = { badAuthenticated = true; bad.send(.hello(device: "Wrong key")) }
+        bad.onReady = {
+            badAuthenticated = true
+            bad.send(.hello(device: "Wrong key"))
+            bad.send(.wakeDisplay)
+        }
         bad.onClose = { _ in badClosed = true }
         bad.start()
         try await wait("wrong key rejection") { badClosed }
         guard !badAuthenticated, hostMessages.isEmpty else { throw DesktopVideoError("Wrong key reached the host.") }
+
+        let unintroduced = peer(key)
+        var prematureWakeClosed = false
+        unintroduced.onReady = { unintroduced.send(.wakeDisplay) }
+        unintroduced.onClose = { _ in prematureWakeClosed = true }
+        unintroduced.start()
+        try await wait("wake before hello rejected") { prematureWakeClosed }
+        guard hostMessages.isEmpty else { throw DesktopVideoError("Host received wake before hello.") }
 
         var controls: [ControlMessage] = []
         var received: [(sequence: UInt32, payload: Data)] = []
@@ -81,9 +100,9 @@ struct SessionCheck {
         client.onFrame = { received.append(($0, $1)) }
         client.start()
         defer { client.close() }
-        try await wait("Mac welcome") { controls == [.welcome(mac: "Loopback")] }
+        try await wait("Mac welcome with wake support") { controls == [welcome] }
         let actions: [ControlMessage] = [
-            .setViewing(true), .input(.dragBegin), .input(.move(dx: 4, dy: 6)),
+            .wakeDisplay, .setViewing(true), .input(.dragBegin), .input(.move(dx: 4, dy: 6)),
             .input(.dragEnd), .input(.key(code: 0, modifiers: .command)),
             .input(.desktop(.click(count: 1), at: DesktopPoint(x: 0.3, y: 0.7))),
             .input(.desktop(.dragBegin, at: DesktopPoint(x: 0.3, y: 0.7))),
@@ -92,6 +111,9 @@ struct SessionCheck {
         ]
         actions.forEach(client.send)
         try await wait("ordered input including release") { hostMessages == [.hello(device: "Test Duo")] + actions }
+        try await wait("paired wake replies in order") {
+            controls == [welcome, .wakeStatus(state: .waking), .wakeStatus(state: .ready)]
+        }
 
         // The real capture stage encodes only four units until the phone grants
         // credit. Of the 100 raw replacements while full, only the last (blue) survives.
@@ -128,21 +150,97 @@ struct SessionCheck {
         try await wait("disconnect cleanup") { disconnections == 1 }
 
         let replacement = peer(key)
-        var restored = false
+        var restoredControls: [ControlMessage] = []
         var fresh: Data?
         replacement.onReady = { replacement.send(.hello(device: "Reconnected Duo")) }
-        replacement.onControl = { restored = $0 == .welcome(mac: "Loopback") }
+        replacement.onControl = { restoredControls.append($0) }
         replacement.onFrame = { sequence, data in fresh = data; replacement.acknowledge(sequence) }
         replacement.start()
         defer { replacement.close() }
-        try await wait("second authenticated session") { restored }
+        try await wait("second authenticated session") { restoredControls == [welcome] }
         replacement.send(.setViewing(true))
         try await wait("new capture") { capture != nil }
         offer(red)
         try await wait("new connection starts with a keyframe") { fresh != nil }
         guard let fresh, H264Packet.isKeyframe(fresh) else { throw DesktopVideoError("New session started on a delta.") }
         try SyntheticVideoVerifier().verify(fresh)
-        print("Loopback session passed: wrong-key rejection, handshake, ordered controls, decoded video, ACK backpressure, pause/resume, reconnect.")
+        // Old clients only request viewing. They must be able to finish an entire
+        // request/response cycle using the controls they already recognize.
+        replacement.send(.setViewing(false))
+        try await wait("legacy viewer pauses without wake messages") { restoredControls.last == .streamPaused }
+        guard restoredControls == [welcome, .streamPaused] else { throw DesktopVideoError("Unexpected control for a legacy viewer.") }
+        print("Loopback session passed: pairing, wake negotiation and replies, ordered input, video backpressure, pause/resume, reconnect.")
+    }
+
+    /// Mirrors the pre-wake wire format. Its strict enum decoder explains why
+    /// wake status can only be sent after a client has opted in with a request.
+    private enum LegacyMessage: Codable, Equatable {
+        case welcome(mac: String, directTouch: Bool?)
+        case streamPaused
+    }
+
+    private static func checkWakeCompatibility() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let oldWelcome = try encoder.encode(LegacyMessage.welcome(mac: "Old Mac", directTouch: true))
+        guard try decoder.decode(ControlMessage.self, from: oldWelcome) == .welcome(mac: "Old Mac", directTouch: true) else {
+            throw DesktopVideoError("A legacy welcome incorrectly advertised display wake.")
+        }
+        let firstWelcome = Data(#"{"welcome":{"mac":"First Mac"}}"#.utf8)
+        guard try decoder.decode(ControlMessage.self, from: firstWelcome) == .welcome(mac: "First Mac") else {
+            throw DesktopVideoError("Original welcome is no longer supported.")
+        }
+        let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true))
+        guard try decoder.decode(LegacyMessage.self, from: newWelcome) == .welcome(mac: "New Mac", directTouch: true) else {
+            throw DesktopVideoError("Legacy client cannot read the new welcome.")
+        }
+        let unknown = Data(#"{"futureControl":{}}"#.utf8)
+        do {
+            _ = try decoder.decode(ControlMessage.self, from: unknown)
+            throw DesktopVideoError("An unknown control decoded as a current command.")
+        } catch is DecodingError {}
+        for state in [RemoteWakeState.waking, .ready, .locked, .unavailable] {
+            let message = ControlMessage.wakeStatus(state: state)
+            let data = try encoder.encode(message)
+            guard try decoder.decode(ControlMessage.self, from: data) == message else {
+                throw DesktopVideoError("Wake status did not round trip.")
+            }
+            do {
+                _ = try decoder.decode(LegacyMessage.self, from: data)
+                throw DesktopVideoError("Legacy decoder unexpectedly accepted an unnegotiated control.")
+            } catch is DecodingError {}
+        }
+    }
+
+    private static func checkDisplayAvailability() throws {
+        var mac = DesktopAvailability(onConsole: true, hasDisplay: true)
+        guard mac.canListen, mac.canStream, mac.wakeStatus(pending: true) == .ready else {
+            throw DesktopVideoError("An active console did not report ready.")
+        }
+        mac.displaySleeping = true
+        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .waking,
+              mac.wakeStatus(pending: false) == .unavailable else {
+            throw DesktopVideoError("Sleeping display lost wake connectivity or allowed streaming.")
+        }
+        mac.locked = true
+        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .locked else {
+            throw DesktopVideoError("Waking a locked display did not require local unlock.")
+        }
+        mac.displaySleeping = false
+        guard !mac.canStream, mac.wakeStatus(pending: false) == .locked else {
+            throw DesktopVideoError("Screen wake alone unlocked streaming.")
+        }
+        mac.systemSleeping = true
+        guard !mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .unavailable else {
+            throw DesktopVideoError("System sleep left wake control or capture available.")
+        }
+        mac = DesktopAvailability(onConsole: false, hasDisplay: true)
+        guard !mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .unavailable else {
+            throw DesktopVideoError("An inactive console accepted remote access.")
+        }
+        mac = DesktopAvailability(onConsole: true, hasDisplay: false)
+        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: false) == .unavailable else {
+            throw DesktopVideoError("A missing display was reported ready.")
+        }
     }
 
     private static func checkDroppedFrameWakeup() async throws {

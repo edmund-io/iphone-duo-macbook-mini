@@ -69,12 +69,14 @@ struct DesktopVideoView: UIViewRepresentable {
     @ObservedObject private var session: PhoneSession
     let interactionEnabled: Bool
     let resetID: Int
+    let touchMode: DesktopTouchMode
 
-    init(session: PhoneSession, interactionEnabled: Bool = true, resetID: Int = 0) {
+    init(session: PhoneSession, interactionEnabled: Bool = true, resetID: Int = 0, touchMode: DesktopTouchMode = .tablet) {
         self.video = session.video
         self.session = session
         self.interactionEnabled = interactionEnabled
         self.resetID = resetID
+        self.touchMode = touchMode
     }
 
     func makeUIView(context: Context) -> Surface { Surface() }
@@ -82,7 +84,7 @@ struct DesktopVideoView: UIViewRepresentable {
     func updateUIView(_ surface: Surface, context: Context) {
         surface.show(video.layer, size: video.presentationSize,
                      interactive: interactionEnabled && session.streamReady,
-                     send: session.send, resetID: resetID)
+                     send: session.send, resetID: resetID, touchMode: touchMode)
     }
 
     static func dismantleUIView(_ surface: Surface, coordinator: ()) { surface.detach() }
@@ -104,7 +106,6 @@ struct DesktopVideoView: UIViewRepresentable {
             accessibilityIdentifier = "desktopTouchSurface"
             accessibilityLabel = "Mac desktop"
             accessibilityTraits = [.image, .allowsDirectInteraction]
-            accessibilityHint = "Tap to click, drag to move, use two fingers to scroll or right-click, and pinch to zoom."
 
             var configuration = UIButton.Configuration.filled()
             configuration.title = "Fit"
@@ -131,10 +132,17 @@ struct DesktopVideoView: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         func show(_ video: CALayer, size: CGSize, interactive enabled: Bool, send: @escaping (InputAction) -> Void,
-                  resetID: Int) {
+                  resetID: Int, touchMode: DesktopTouchMode) {
             if videoLayer !== video || viewport.videoSize != size || self.resetID != resetID || (interactive && !enabled) {
                 cancelInput()
                 viewport = DesktopViewport(bounds: bounds, videoSize: size)
+            }
+            emit(gestures.setMode(touchMode))
+            switch touchMode {
+            case .tablet:
+                accessibilityHint = "Swipe to scroll. Hold, then drag to move an item. Pinch to zoom, slide two fingers to pan when zoomed, or tap with two fingers to right-click."
+            case .pointer:
+                accessibilityHint = "Tap to click, drag to move, use two fingers to scroll or right-click, and pinch to zoom."
             }
             self.resetID = resetID
             interactive = enabled
@@ -184,21 +192,21 @@ struct DesktopVideoView: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard interactive else { return }
-            emit(gestures.begin(locations(touches), at: ProcessInfo.processInfo.systemUptime, viewport: viewport))
+            guard interactive, let time = touches.map(\.timestamp).min() else { return }
+            emit(gestures.begin(locations(touches), at: time, viewport: viewport))
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard interactive else { return }
+            guard interactive, let time = touches.map(\.timestamp).max() else { return }
             // Use one event's complete contact geometry when distinguishing parallel motion from a pinch.
             let all = event?.allTouches?.filter { $0.view === self } ?? touches
-            emit(gestures.move(locations(all), viewport: &viewport))
+            emit(gestures.move(locations(all), at: time, viewport: &viewport))
             positionVideo()
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard interactive else { return }
-            emit(gestures.end(locations(touches), at: ProcessInfo.processInfo.systemUptime, viewport: &viewport))
+            guard interactive, let time = touches.map(\.timestamp).max() else { return }
+            emit(gestures.end(locations(touches), at: time, viewport: &viewport))
             positionVideo()
         }
 

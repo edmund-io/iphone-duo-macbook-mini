@@ -22,6 +22,8 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var status = "Choose your Mac to pair."
     @Published private(set) var streamReady = false
     @Published private(set) var supportsDirectTouch = false
+    @Published private(set) var supportsDisplayWake = false
+    @Published private(set) var wakeState: RemoteWakeState?
     @Published private(set) var nearby: [NearbyMac] = []
     @Published private(set) var discoveryNote: String?
     @Published private(set) var savedName: String?
@@ -40,6 +42,25 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var hostNotice: String?
     var pairingManually: Bool { connecting && !connectionIsAutomatic }
 
+    var displayStatus: String {
+        switch wakeState {
+        case .waking: "Waking the Mac’s display…"
+        case .locked: "Your Mac is awake and locked. Unlock the Mac to resume sharing."
+        case .unavailable: "The display is unavailable. Check the Mac’s power and external display."
+        case .ready, nil: status
+        }
+    }
+
+    var canRequestDisplayWake: Bool {
+        connected && supportsDisplayWake && !streamReady && wakeState != .locked && wakeState != .waking
+    }
+
+    func wakeDisplay() {
+        guard viewing, canRequestDisplayWake else { return }
+        wakeState = .waking
+        link?.send(.wakeDisplay)
+    }
+
     init() {
         if let data = defaults.data(forKey: profileKey) {
             saved = try? JSONDecoder().decode(SavedMac.self, from: data)
@@ -57,6 +78,7 @@ final class PhoneSession: ObservableObject {
             if connected { link?.send(.setViewing(true)) }
             else if link == nil { reconnect() }
         } else {
+            wakeState = nil
             retry?.cancel()
             retry = nil
             link?.send(.input(.releaseAll))
@@ -170,8 +192,9 @@ final class PhoneSession: ObservableObject {
         channel.onControl = { [weak self, weak channel] message in
             guard let self, let channel, self.link === channel else { return }
             switch message {
-            case .welcome(let mac, let directTouch) where !self.connected:
+            case .welcome(let mac, let directTouch, let wakeDisplay) where !self.connected:
                 self.supportsDirectTouch = directTouch == true
+                self.supportsDisplayWake = wakeDisplay == true
                 self.connected = true
                 self.connecting = false
                 self.tries = 0
@@ -188,6 +211,8 @@ final class PhoneSession: ObservableObject {
                     self.status = self.hostNotice ?? "Connected."
                 }
                 channel.send(.setViewing(self.viewing))
+            case .wakeStatus(let state) where self.connected && self.supportsDisplayWake:
+                if self.viewing && !self.streamReady { self.wakeState = state }
             case .notice(let message):
                 self.hostNotice = message
                 self.status = message ?? (self.streamReady ? "Connected to \(self.savedName ?? "Mac")." : "Waiting for the desktop…")
@@ -204,6 +229,7 @@ final class PhoneSession: ObservableObject {
                 return
             }
             if self.viewing, self.video.receive(bytes), !self.streamReady {
+                self.wakeState = nil
                 self.streamReady = true
                 self.status = self.hostNotice ?? "Connected to \(self.savedName ?? "Mac")."
             }
@@ -215,6 +241,8 @@ final class PhoneSession: ObservableObject {
             self.link = nil
             self.connected = false
             self.supportsDirectTouch = false
+            self.supportsDisplayWake = false
+            self.wakeState = nil
             self.connecting = false
             self.streamReady = false
             self.video.reset()
@@ -262,6 +290,8 @@ final class PhoneSession: ObservableObject {
         previous?.close()
         connected = false
         supportsDirectTouch = false
+        supportsDisplayWake = false
+        wakeState = nil
         connecting = false
         streamReady = false
         hostNotice = nil

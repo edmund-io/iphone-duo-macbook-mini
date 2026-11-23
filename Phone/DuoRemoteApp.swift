@@ -60,6 +60,7 @@ struct LaptopView: View {
     @ObservedObject var session: PhoneSession
     @ObservedObject var scene: RemoteSceneState
     @AppStorage("deckKeyboard") private var mode: KeyboardMode = .mobile
+    @AppStorage("desktopTouchMode") private var touchMode: DesktopTouchMode = .tablet
     @State private var showConnection = false
     @State private var touchGeneration = 0
     @State private var showSystemKeyboard = false
@@ -134,7 +135,8 @@ struct LaptopView: View {
     private var screen: some View {
         ZStack {
             Color(red: 0.032, green: 0.041, blue: 0.052)
-            DesktopVideoView(session: session, interactionEnabled: scene.interactive && !showConnection, resetID: touchGeneration)
+            DesktopVideoView(session: session, interactionEnabled: scene.interactive && !showConnection,
+                             resetID: touchGeneration, touchMode: touchMode)
             if !session.streamReady {
                 Rectangle().fill(
                     RadialGradient(colors: [Color(red: 0.095, green: 0.122, blue: 0.157),
@@ -146,9 +148,13 @@ struct LaptopView: View {
                         .accessibilityHidden(true)
                     Text(session.connected ? "Waiting for desktop" : "Connect to your Mac")
                         .font(.system(size: 20, weight: .semibold))
-                    Text(session.status)
+                    Text(session.displayStatus)
                         .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
                         .lineLimit(3).frame(maxWidth: 380)
+                    if session.canRequestDisplayWake {
+                        Button("Wake display", action: session.wakeDisplay)
+                            .buttonStyle(.borderedProminent)
+                    }
                     Button(session.connected ? "Connection details" : "Choose Mac") { showConnection = true }
                         .buttonStyle(.borderedProminent).controlSize(.regular).tint(.white)
                         .foregroundStyle(.black)

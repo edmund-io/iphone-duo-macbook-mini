@@ -2,7 +2,7 @@
 
 Open the Duo like a laptop to put your MacBook’s live desktop above the keyboard and trackpad. Tap a Mac text field on the upper screen and type on the lower deck. Turn the Duo like a book to use the entire inner display as a touch desktop. Closing the Duo shows a silver MacBook lid with a glowing Apple logo. The Mac keeps running your apps and playing their sound.
 
-The project contains two native Swift apps. **Duo Remote** runs on the phone. **Mac Companion** lives in the Mac menu bar and captures the built-in display, including its cursor. They use a private pairing key, an encrypted connection, and hardware-encoded H.264. At home they connect over Wi-Fi. Away, they can use your own Tailscale network.
+The project contains two native Swift apps. **Duo Remote** runs on the phone. **Mac Companion** lives in the Mac menu bar and captures the built-in display when active, or the main display when docked with the lid closed. The stream includes the Mac cursor. The apps use a private pairing key, an encrypted connection, and hardware-encoded H.264. At home they connect over Wi-Fi. Away, they can use your own Tailscale network.
 
 <img src="Docs/open-keyboard.jpg" width="215" alt="Touch desktop above the replica MacBook keyboard and trackpad"> <img src="Docs/book-desktop.jpg" width="275" alt="Full-screen touch desktop in book pose"> <img src="Docs/closed-lid.jpg" width="225" alt="Landscape silver lid with an illuminated Apple logo and the camera at bottom right">
 
@@ -10,7 +10,7 @@ The open views show a sample desktop streamed to the simulator. On the paired ph
 
 ## Run on your devices
 
-You need Xcode 27.2, an iPhone Duo with iOS 27.1 or later, and an Apple silicon MacBook running macOS 26 or later. This project was developed with macOS 26.6.2 and iOS 27.2. Keep the Mac awake, signed in, and its display active.
+You need Xcode 27.2, an iPhone Duo with iOS 27.1 or later, and an Apple silicon MacBook running macOS 26 or later. This project was developed with macOS 26.6.2 and iOS 27.2. The companion runs in your signed-in Mac user session. Desktop viewing and input require that session to be unlocked.
 
 1. Clone the repository and open the project.
 
@@ -30,18 +30,30 @@ To keep the Mac companion running after quitting Xcode, copy the signed Mac app 
 
 ## Connect away from home
 
-Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so they belong to the same private network. Leave the Mac plugged in, awake, unlocked, and sharing. On the Duo, open **Connect to Mac → Address**, enter the Mac’s Tailscale IP or full MagicDNS name, and tap **Connect** with the saved key. The same key works on either route. The companion listens on TCP port `49732` and home discovery uses Bonjour service `_duomac._tcp`. If you have tailnet access rules, allow the Duo to reach that port. Keep the port private to your LAN or tailnet. [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart) · [MagicDNS](https://tailscale.com/docs/features/magicdns)
+Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so they belong to the same private network. Leave sharing enabled in the companion. On the Duo, open **Connect to Mac → Address**, enter the Mac’s Tailscale IP or full MagicDNS name, and tap **Connect** with the saved key. The same key works on either route. The companion listens on TCP port `49732` and home discovery uses Bonjour service `_duomac._tcp`. If you have tailnet access rules, allow the Duo to reach that port. Keep the port private to your LAN or tailnet. [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart) · [MagicDNS](https://tailscale.com/docs/features/magicdns)
+
+### Leave a Wi-Fi MacBook ready for cellular access
+
+1. Leave the MacBook on power. For closed-lid use, connect a supported external display, keyboard and mouse or trackpad. Check once at home that Duo Remote shows that external desktop with the lid closed. A power-only dock can leave the Mac without an active display. [Apple’s closed-display guidance](https://support.apple.com/en-us/102501)
+2. In **System Settings → Battery → Options**, enable **Prevent automatic sleeping on power adapter when the display is off**. Keep your usual display sleep and lock timers. Leave Tailscale running and the companion sharing. To start the companion automatically after signing in, add the installed copy to **General → Login Items & Extensions → Open at Login**. [Mac sleep settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac) · [Login items](https://support.apple.com/guide/mac-help/mh15189/mac)
+3. From cellular, connect to the saved Tailscale address. If the Mac is reachable and its screen is dark, tap **Wake display** on the Duo. The companion asks macOS to wake the display and resumes capture when the desktop is available. Both apps need this update for the button. [Apple’s display-wake API](https://developer.apple.com/documentation/iokit/1557127-iopmassertiondeclareuseractivity)
+4. If the Duo reports that the Mac is locked, macOS requires an unlock. The pairing key authorizes Duo Remote and cannot unlock the Mac. If you need to sign in from away, one option is to set up macOS **Screen Sharing** for your user and test an iPhone client such as **Screens** over your tailnet before leaving. In Screens, use **Standard** screen sharing and **Mac User** authentication to access the existing desktop. Unlock it there, then return to Duo Remote. [Mac Screen Sharing setup](https://support.apple.com/en-sg/guide/mac-help/mh14066/mac) · [Screens authentication](https://help.edovia.com/en/screens-5/getting-started/authentication) · [Standard screen sharing](https://help.edovia.com/en-GB/screens-5/troubleshooting/high-performance-black-display)
+
+**If the whole Mac sleeps**, the companion and Tailscale on that Mac cannot process the phone’s request. For true remote wake, a reachable device at home must send the wake request on the Mac’s local network. A router can fill that role if its firmware supports private remote access and local Wake-on-LAN. A supported, wake-capable Ethernet connection is the more predictable setup. Mac wake over Wi-Fi depends on the hardware and network. Turning on **Wake for network access** alone does not establish a cellular wake path. [Tailscale’s Wake-on-LAN guide](https://tailscale.com/blog/wake-on-lan-tailscale-upsnap) · [Apple’s network wake settings](https://support.apple.com/en-sg/guide/mac-help/mh27905/mac)
 
 ## Controls
 
-| On the desktop image in either open layout | On the Mac |
-| --- | --- |
-| Tap or double-tap | Click or double-click at that location |
-| Drag with one finger | Drag a window or select text |
-| Tap with two fingers | Right-click |
-| Slide two fingers together | Scroll the content under your fingers |
-| Pinch, then move both fingers during the pinch | Zoom and reposition the view locally, up to 4× |
-| Tap **Fit** | Return to the whole desktop |
+**Tablet** is the default in both open layouts. Swipe a document to scroll it, or rest your finger on a title bar for about half a second, then move to drag the window. Choose **Desktop touch → Pointer** in connection settings for immediate one-finger dragging. The app remembers your choice.
+
+| On the desktop image | Tablet | Pointer |
+| --- | --- | --- |
+| Tap or double-tap | Click or double-click at your finger | Same |
+| One-finger swipe | Scroll the Mac content where the swipe began | Drag a window or select text |
+| Hold still, then move | Drag a window or select text | Drag a window or select text |
+| Tap with two fingers | Right-click | Same |
+| Slide two fingers together | At Fit, scroll the Mac. When zoomed, pan the phone’s view | Scroll the Mac at either zoom level |
+| Pinch | Zoom around your fingers and reposition the view, up to 4× | Same |
+| Tap **Fit** | Show the whole desktop | Same |
 
 Touches starting in a black margin are ignored. In laptop pose, zoom affects only the desktop pane. The lower trackpad moves the pointer relative to its current position. Tap to click, double-tap to double-click, use two fingers to right-click or scroll, and hold a finger still before moving to drag. Changing layout, folding the phone or leaving the app releases held input.
 
@@ -56,7 +68,7 @@ The hinge determines the layout on the inner screen, including when open flat. A
 ## Troubleshooting
 
 - **No nearby Mac:** Check that sharing is on, both devices allow Local Network, and the network permits peer traffic. Try **Address** with an address from the companion. For cellular, connect Tailscale on both devices and use the Tailscale address.
-- **Connected with a blank desktop:** Check the Screen Recording permission for the running copy of Mac Companion and wake or unlock the Mac. Use **Retry screen capture** in the menu if shown.
+- **Connected with a blank desktop:** Follow the message on the phone. Use **Wake display** for a sleeping display or unlock a locked Mac through macOS. If the desktop is available, check Screen Recording permission for the running copy of Mac Companion and use **Retry screen capture** in its menu.
 - **Video works but input doesn’t:** Check Accessibility for the same app copy. If System Settings shows the grant enabled and the companion still shows **Allow…**, quit and reopen the companion from the same location. This was necessary on the test Mac after the first grant. The host accepts controls while actively sharing the signed-in session.
 - **Pairing fails:** Copy the current key again. After replacing the key on the Mac, use **Forget Mac** on the Duo and pair again.
 - **Video pauses on a weak connection:** Capture targets up to 60 fps with a 1,600-pixel longest edge. The host reserves capacity before encoding and retains the newest raw image while all four frame slots are occupied. A decoder recovery request produces one fresh keyframe. Tailscale routes and cellular latency vary. [Tailscale connection types](https://tailscale.com/docs/reference/connection-types)
@@ -69,7 +81,13 @@ xcodebuild -project DuoRemote.xcodeproj -scheme 'Duo Remote' -destination 'platf
 ./Scripts/test.sh
 ```
 
-The checks exercise keyboard activation timing, trackpad and direct-touch gestures, zoomed coordinate mapping, mixed-version pairing messages, Mac input events, hardware H.264 encoding and decoding, and the encrypted session under backpressure on loopback. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
+The checks exercise keyboard timing, Tablet and Pointer gestures, zoomed coordinates, Mac input, hardware H.264 and the encrypted session under backpressure. Wake checks cover older app versions, rejection before pairing, ordered wake replies, and capture and input gating for display sleep, system sleep and lock. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
+
+### Tablet gestures and display wake — November 23, 2026
+
+The signed Release builds installed on the MacBook and physical Duo and reconnected with the existing pairing. In the Duo simulator, tapping **Wake display** sent the request over the paired connection. The app showed the test host’s waking, locked and unavailable states and displayed its next H.264 frame. An immediate one-finger swipe sent scroll events and a hold-then-swipe sent a drag. An isolated companion test simulated display sleep, wake, lock and unlock to verify that the listener stayed reachable, held input was released and desktop sharing resumed after unlock. The physical Mac display stayed on during testing.
+
+The test MacBook connected to its router over Wi-Fi. Its Wi-Fi adapter reported wireless wake support. Automatic system sleep on power was already disabled, network wake was off, and a local Bonjour check saw no advertised sleep proxy. Waking a dark monitor over cellular and waking the computer from full sleep remain unverified on this setup.
 
 ### Touch and fold update
 

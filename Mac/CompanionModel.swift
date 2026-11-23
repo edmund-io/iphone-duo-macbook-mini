@@ -7,7 +7,7 @@ import SystemConfiguration
 final class CompanionModel: NSObject, ObservableObject {
     @Published private(set) var sharingEnabled = UserDefaults.standard.object(forKey: "sharingEnabled") as? Bool ?? true
     @Published private(set) var listening = false
-    @Published private(set) var sessionAvailable = false
+    @Published private var availability = DesktopAvailability()
     @Published private(set) var peer: String?
     @Published private(set) var pairingKey = ""
     @Published private(set) var screenAccess = false
@@ -22,22 +22,30 @@ final class CompanionModel: NSObject, ObservableObject {
     private var key: Data?
     private var wantsVideo = false
     private var lastHostNotice: String?
-    private var sleeping = false
+    private var systemSleeping = false
+    private var displaysSleeping = false
     private var locked = false
     private var switchedAway = false
+    private var displayWake = DisplayWake()
+    private var wakeDeadline: TimeInterval?
+    private var lastWakeStatus: RemoteWakeState?
     private var watching = false
     private var timer: Timer?
 
     var status: String {
         guard sharingEnabled else { return "Sharing is off" }
-        guard sessionAvailable else { return "Paused while the Mac is locked or asleep" }
-        guard let peer else { return listening ? "Waiting for your Duo" : "Sharing is unavailable" }
+        guard availability.canListen else { return systemSleeping ? "The Mac is sleeping" : "Paused while this Mac user is inactive" }
+        guard listening else { return "Sharing is unavailable" }
+        if availability.locked { return "Mac locked · Unlock it to resume sharing" }
+        if availability.displaySleeping { return "Display asleep · Your paired Duo can wake it" }
+        if !availability.hasDisplay { return "Waiting for a Mac display" }
+        guard let peer else { return "Waiting for your Duo" }
         if streaming { return "Sharing with \(peer)" }
         return wantsVideo ? "Connected to \(peer)" : "\(peer) connected · lid closed"
     }
 
-    var canRetryListener: Bool { sharingEnabled && sessionAvailable && !listening }
-    var canRetryCapture: Bool { wantsVideo && capture == nil && screenAccess && sessionAvailable }
+    var canRetryListener: Bool { sharingEnabled && availability.canListen && !listening }
+    var canRetryCapture: Bool { wantsVideo && capture == nil && screenAccess && availability.canStream }
     static var computerName: String { SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac" }
 
     func start() {
@@ -123,7 +131,7 @@ final class CompanionModel: NSObject, ObservableObject {
             }
         }
         if controlChanged && !canControl { input.releaseAll() }
-        sendPermissionNotice()
+        sendSessionNotice()
     }
 
     func requestPermission(screen: Bool) {
@@ -165,8 +173,12 @@ final class CompanionModel: NSObject, ObservableObject {
 
     @objc private func systemChanged(_ notification: Notification) {
         switch notification.name {
-        case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification: sleeping = true
-        case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification: sleeping = false
+        case NSWorkspace.willSleepNotification: systemSleeping = true
+        case NSWorkspace.didWakeNotification:
+            systemSleeping = false
+            displaysSleeping = false // Recheck the physical display after system wake.
+        case NSWorkspace.screensDidSleepNotification: displaysSleeping = true
+        case NSWorkspace.screensDidWakeNotification: displaysSleeping = false
         case NSWorkspace.sessionDidResignActiveNotification: switchedAway = true
         case NSWorkspace.sessionDidBecomeActiveNotification: switchedAway = false
         case Notification.Name("com.apple.screenIsLocked"): locked = true
@@ -178,24 +190,48 @@ final class CompanionModel: NSObject, ObservableObject {
 
     private func updateConsole() {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        let onConsole = session?["kCGSSessionOnConsoleKey"] as? Bool == true
-        let isLocked = session?["CGSSessionScreenIsLocked"] as? Bool == true
-        let available = onConsole && !isLocked && !locked && !sleeping && !switchedAway
-            && CGDisplayIsAsleep(CGMainDisplayID()) == 0
-        guard sessionAvailable != available else { return }
-        sessionAvailable = available
-        if available { startListener() } else { stopListener() }
+        let isLocked = locked || session?["CGSSessionScreenIsLocked"] as? Bool == true
+        let onConsole = session?["kCGSSessionOnConsoleKey"] as? Bool == true && !switchedAway
+        // loginwindow can briefly own the foreground while this user's lock
+        // screen is shown. A switched-out user's listener must stay closed.
+        var consoleUID = uid_t.max
+        let ownsLockScreen = isLocked && !onConsole && !switchedAway
+            && SCDynamicStoreCopyConsoleUser(nil, &consoleUID, nil) != nil && consoleUID == getuid()
+        let display = CompanionDisplay.preferredID()
+        let hasDisplay = display != kCGNullDirectDisplay && CGDisplayIsOnline(display) != 0
+        let next = DesktopAvailability(
+            onConsole: onConsole || ownsLockScreen,
+            locked: isLocked,
+            systemSleeping: systemSleeping,
+            displaySleeping: displaysSleeping || (hasDisplay && CGDisplayIsAsleep(display) != 0),
+            hasDisplay: hasDisplay)
+        let old = availability
+        if next != old {
+            availability = next
+            if !next.canListen {
+                if listening || peer != nil { stopListener() }
+            } else {
+                if !listening { startListener() }
+                if old.canStream && !next.canStream { pauseVideo() }
+                if next.canStream && !old.canStream { startCaptureIfNeeded() }
+                sendSessionNotice()
+            }
+        }
+        // The timeout also expires if the display never generates a wake notification.
+        if lastWakeStatus != nil { reportWakeStatus() }
     }
 
     @objc private func displayChanged() {
         input.updateDisplay()
-        guard wantsVideo else { return }
-        pauseVideo()
+        let previous = capture
+        updateConsole()
+        guard wantsVideo, availability.canStream else { return }
+        if let previous, capture === previous { pauseVideo() }
         startCaptureIfNeeded()
     }
 
     private func startListener() {
-        guard watching, sharingEnabled, sessionAvailable, !listening else { return }
+        guard watching, sharingEnabled, availability.canListen, !listening else { return }
         do {
             let saved: Data
             if let key { saved = key }
@@ -223,6 +259,9 @@ final class CompanionModel: NSObject, ObservableObject {
     private func endSession() {
         peer = nil
         lastHostNotice = nil
+        lastWakeStatus = nil
+        wakeDeadline = nil
+        displayWake.release()
         wantsVideo = false
         stopCapture()
     }
@@ -241,21 +280,23 @@ final class CompanionModel: NSObject, ObservableObject {
     }
 
     private func receive(_ message: ControlMessage) {
-        guard sharingEnabled, listening, sessionAvailable else { return }
+        guard sharingEnabled, listening, availability.canListen else { return }
         switch message {
         case let .hello(device):
             if peer != nil { endSession() }
             let name = String(device.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
             peer = name.isEmpty ? "iPhone Duo" : name
             problem = nil
-            transport.send(.welcome(mac: Self.computerName, directTouch: true))
+            transport.send(.welcome(mac: Self.computerName, directTouch: true, wakeDisplay: true))
+        case .wakeDisplay:
+            requestDisplayWake()
         case let .setViewing(viewing):
             guard peer != nil else { return }
             if viewing && !wantsVideo { input.updateDisplay() }
             wantsVideo = viewing
             if viewing {
                 refreshPermissions()
-                sendPermissionNotice()
+                sendSessionNotice()
                 startCaptureIfNeeded()
             } else {
                 pauseVideo()
@@ -263,15 +304,52 @@ final class CompanionModel: NSObject, ObservableObject {
         case let .input(action):
             guard peer != nil else { return }
             if action == .releaseAll { input.releaseAll(); return }
-            guard wantsVideo, streaming, inputAccess else { return }
+            guard availability.canStream, wantsVideo, streaming, inputAccess else { return }
+            // A lock notification can be queued behind input received from the
+            // network. Check the console before posting into the user session.
+            let console = CGSessionCopyCurrentDictionary() as? [String: Any]
+            guard console?["kCGSSessionOnConsoleKey"] as? Bool == true,
+                  console?["CGSSessionScreenIsLocked"] as? Bool != true else { updateConsole(); return }
             input.handle(action)
         default: break
         }
     }
 
-    private func sendPermissionNotice() {
+    private func requestDisplayWake() {
+        updateConsole()
+        guard peer != nil, sharingEnabled, listening, availability.canListen else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if (availability.displaySleeping || !availability.hasDisplay) && (wakeDeadline ?? 0) <= now {
+            guard displayWake.request() else {
+                wakeDeadline = nil
+                lastWakeStatus = .unavailable
+                transport.send(.wakeStatus(state: .unavailable))
+                return
+            }
+            wakeDeadline = now + 10
+        }
+        reportWakeStatus(force: true)
+    }
+
+    private func reportWakeStatus(force: Bool = false) {
+        guard peer != nil else { return }
+        let pending = (wakeDeadline ?? 0) > ProcessInfo.processInfo.systemUptime
+        let state = availability.wakeStatus(pending: pending)
+        if !pending || availability.canStream { wakeDeadline = nil }
+        guard force || lastWakeStatus != state else { return }
+        lastWakeStatus = state
+        transport.send(.wakeStatus(state: state))
+    }
+
+    private func sendSessionNotice() {
         guard wantsVideo, peer != nil else { return }
-        if !screenAccess {
+        if availability.locked {
+            updateHostNotice("Unlock your Mac to resume screen sharing.")
+        } else if !availability.hasDisplay {
+            updateHostNotice("Connect or wake a display on your Mac to resume sharing.")
+        } else if availability.displaySleeping {
+            updateHostNotice("The Mac display is asleep. Wake it to resume sharing.")
+        } else if !screenAccess {
             transport.send(.streamPaused)
             updateHostNotice("On your Mac, allow Screen Recording for Mac Companion. Reopen it if macOS asks.")
         } else if !inputAccess {
@@ -288,7 +366,7 @@ final class CompanionModel: NSObject, ObservableObject {
     }
 
     func startCaptureIfNeeded() {
-        guard capture == nil, wantsVideo, screenAccess, sessionAvailable, peer != nil else { return }
+        guard capture == nil, wantsVideo, screenAccess, availability.canStream, peer != nil else { return }
         let next = DesktopCapture(window: transport.video)
         capture = next
         problem = nil
@@ -299,7 +377,7 @@ final class CompanionModel: NSObject, ObservableObject {
                     guard let self, let next, self.capture === next else { return }
                     if self.transport.sendEncoded(data, reserved: frame), !self.streaming {
                         self.streaming = true
-                        self.sendPermissionNotice()
+                        self.sendSessionNotice()
                     }
                 } onError: { [weak self, weak next] error in
                     guard let self, let next, self.capture === next else { return }
