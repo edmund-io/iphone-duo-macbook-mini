@@ -85,7 +85,9 @@ The checks exercise keyboard timing, Tablet and Pointer gestures, zoomed coordin
 
 ### Tablet gestures and display wake — November 23, 2026
 
-The signed Release builds installed on the MacBook and physical Duo and reconnected with the existing pairing. In the Duo simulator, tapping **Wake display** sent the request over the paired connection. The app showed the test host’s waking, locked and unavailable states and displayed its next H.264 frame. An immediate one-finger swipe sent scroll events and a hold-then-swipe sent a drag. An isolated companion test simulated display sleep, wake, lock and unlock to verify that the listener stayed reachable, held input was released and desktop sharing resumed after unlock. The physical Mac display stayed on during testing.
+The signed Release builds installed on the MacBook and physical Duo and reconnected with the existing pairing. In the Duo simulator, tapping **Wake display** sent the request over the paired connection. The app showed the test host’s waking, locked and unavailable states and displayed its next H.264 frame. An immediate one-finger swipe sent scroll events and a hold-then-swipe sent a drag. Switching to Pointer, relaunching and making the same quick swipe produced a drag. Switching back to Tablet and relaunching restored scrolling. Both relaunches reconnected automatically.
+
+An isolated companion test simulated display sleep, wake, lock and unlock to verify that the listener stayed reachable, held input was released and desktop sharing resumed after unlock. The physical Mac display stayed on during testing.
 
 The test MacBook connected to its router over Wi-Fi. Its Wi-Fi adapter reported wireless wake support. Automatic system sleep on power was already disabled, network wake was off, and a local Bonjour check saw no advertised sleep proxy. Waking a dark monitor over cellular and waking the computer from full sleep remain unverified on this setup.
 
