@@ -144,9 +144,9 @@ struct LaptopView: View {
                                    center: .center, startRadius: 0, endRadius: 330)
                 )
                 VStack(spacing: 8) {
-                    Image(systemName: "laptopcomputer").font(.system(size: 31, weight: .light))
+                    Image(systemName: session.macIsLocked ? "lock" : "laptopcomputer").font(.system(size: 31, weight: .light))
                         .accessibilityHidden(true)
-                    Text(session.connected ? "Waiting for desktop" : "Connect to your Mac")
+                    Text(session.desktopPlaceholderTitle)
                         .font(.system(size: 20, weight: .semibold))
                     Text(session.displayStatus)
                         .font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
@@ -166,7 +166,7 @@ struct LaptopView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .overlay(alignment: .bottom) {
-            if session.streamReady, let notice = session.hostNotice ?? (session.supportsDirectTouch ? nil : "Update Mac Companion to use direct touch.") {
+            if session.streamReady, let notice = session.connectionNotice ?? (session.supportsDirectTouch ? nil : "Update Mac Companion to use direct touch.") {
                 Button { showConnection = true } label: {
                     Label(notice, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption.weight(.medium)).multilineTextAlignment(.leading)

@@ -49,6 +49,24 @@ enum RemoteWakeState: String, Codable {
     case waking, ready, locked, unavailable
 }
 
+enum DesktopNoticeReason: String, Codable, CaseIterable {
+    case locked, displayAsleep, noDisplay
+
+    // Older companions used only these notice strings. Keep mixed-version pairs usable.
+    var legacyMessage: String {
+        switch self {
+        case .locked: "Unlock your Mac to resume screen sharing."
+        case .displayAsleep: "The Mac display is asleep. Wake it to resume sharing."
+        case .noDisplay: "Connect or wake a display on your Mac to resume sharing."
+        }
+    }
+
+    init?(legacyMessage: String?) {
+        guard let legacyMessage, let match = Self.allCases.first(where: { $0.legacyMessage == legacyMessage }) else { return nil }
+        self = match
+    }
+}
+
 enum ControlMessage: Codable, Equatable {
     case hello(device: String)
     case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil, navigation: Bool? = nil)
@@ -56,7 +74,7 @@ enum ControlMessage: Codable, Equatable {
     case wakeStatus(state: RemoteWakeState)
     case setViewing(Bool)
     case input(InputAction)
-    case notice(String?)
+    case notice(String?, reason: DesktopNoticeReason? = nil)
     case streamPaused
     case requestKeyframe
     case ping, pong

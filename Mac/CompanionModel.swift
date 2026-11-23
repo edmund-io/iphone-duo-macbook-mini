@@ -21,7 +21,7 @@ final class CompanionModel: NSObject, ObservableObject {
     private var capture: DesktopCapture?
     private var key: Data?
     private var wantsVideo = false
-    private var lastHostNotice: String?
+    private var lastHostNotice: ControlMessage?
     private var systemSleeping = false
     private var displaysSleeping = false
     private var locked = false
@@ -36,9 +36,12 @@ final class CompanionModel: NSObject, ObservableObject {
         guard sharingEnabled else { return "Sharing is off" }
         guard availability.canListen else { return systemSleeping ? "The Mac is sleeping" : "Paused while this Mac user is inactive" }
         guard listening else { return "Sharing is unavailable" }
-        if availability.locked { return "Mac locked · Unlock it to resume sharing" }
-        if availability.displaySleeping { return "Display asleep · Your paired Duo can wake it" }
-        if !availability.hasDisplay { return "Waiting for a Mac display" }
+        switch availability.displayNotice {
+        case .locked: return "Mac locked · Unlock it to resume sharing"
+        case .displayAsleep: return "Display asleep · Your paired Duo can wake it"
+        case .noDisplay: return "Waiting for a Mac display"
+        case nil: break
+        }
         guard let peer else { return "Waiting for your Duo" }
         if streaming { return "Sharing with \(peer)" }
         return wantsVideo ? "Connected to \(peer)" : "\(peer) connected · lid closed"
@@ -218,7 +221,7 @@ final class CompanionModel: NSObject, ObservableObject {
             }
         }
         // The timeout also expires if the display never generates a wake notification.
-        if lastWakeStatus != nil { reportWakeStatus() }
+        if lastWakeStatus != nil && (next != old || wakeDeadline != nil) { reportWakeStatus() }
     }
 
     @objc private func displayChanged() {
@@ -292,13 +295,20 @@ final class CompanionModel: NSObject, ObservableObject {
             requestDisplayWake()
         case let .setViewing(viewing):
             guard peer != nil else { return }
-            if viewing && !wantsVideo { input.updateDisplay() }
-            wantsVideo = viewing
             if viewing {
+                if !wantsVideo {
+                    // The Mac may have been unlocked in another app while the Duo was away.
+                    updateConsole()
+                    guard peer != nil else { return }
+                    input.updateDisplay()
+                    lastHostNotice = nil
+                    wantsVideo = true
+                }
                 refreshPermissions()
                 sendSessionNotice()
                 startCaptureIfNeeded()
             } else {
+                wantsVideo = false
                 pauseVideo()
             }
         case let .input(action):
@@ -319,14 +329,8 @@ final class CompanionModel: NSObject, ObservableObject {
         updateConsole()
         guard peer != nil, sharingEnabled, listening, availability.canListen else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if (availability.displaySleeping || !availability.hasDisplay) && (wakeDeadline ?? 0) <= now {
-            guard displayWake.request() else {
-                wakeDeadline = nil
-                lastWakeStatus = .unavailable
-                transport.send(.wakeStatus(state: .unavailable))
-                return
-            }
-            wakeDeadline = now + 10
+        if availability.displayNotice == .displayAsleep && (wakeDeadline ?? 0) <= now {
+            wakeDeadline = displayWake.request() ? now + 10 : nil
         }
         reportWakeStatus(force: true)
     }
@@ -335,7 +339,7 @@ final class CompanionModel: NSObject, ObservableObject {
         guard peer != nil else { return }
         let pending = (wakeDeadline ?? 0) > ProcessInfo.processInfo.systemUptime
         let state = availability.wakeStatus(pending: pending)
-        if !pending || availability.canStream { wakeDeadline = nil }
+        if !pending || availability.displayNotice != .displayAsleep { wakeDeadline = nil }
         guard force || lastWakeStatus != state else { return }
         lastWakeStatus = state
         transport.send(.wakeStatus(state: state))
@@ -343,12 +347,8 @@ final class CompanionModel: NSObject, ObservableObject {
 
     private func sendSessionNotice() {
         guard wantsVideo, peer != nil else { return }
-        if availability.locked {
-            updateHostNotice("Unlock your Mac to resume screen sharing.")
-        } else if !availability.hasDisplay {
-            updateHostNotice("Connect or wake a display on your Mac to resume sharing.")
-        } else if availability.displaySleeping {
-            updateHostNotice("The Mac display is asleep. Wake it to resume sharing.")
+        if let reason = availability.displayNotice {
+            updateHostNotice(reason.legacyMessage, reason: reason)
         } else if !screenAccess {
             transport.send(.streamPaused)
             updateHostNotice("On your Mac, allow Screen Recording for Mac Companion. Reopen it if macOS asks.")
@@ -359,10 +359,11 @@ final class CompanionModel: NSObject, ObservableObject {
         }
     }
 
-    private func updateHostNotice(_ message: String?) {
-        guard lastHostNotice != message else { return }
-        lastHostNotice = message
-        transport.send(.notice(message))
+    private func updateHostNotice(_ message: String?, reason: DesktopNoticeReason? = nil) {
+        let notice = ControlMessage.notice(message, reason: reason)
+        guard lastHostNotice != notice else { return }
+        lastHostNotice = notice
+        transport.send(notice)
     }
 
     func startCaptureIfNeeded() {
@@ -392,6 +393,9 @@ final class CompanionModel: NSObject, ObservableObject {
     }
 
     private func captureFailed(_ error: String) {
+        // Capture can suspend before the screen-lock or display-sleep notification arrives.
+        updateConsole()
+        guard availability.canStream, capture != nil else { return }
         let message = "Screen sharing stopped. \(error)"
         pauseVideo()
         problem = message

@@ -176,6 +176,7 @@ struct SessionCheck {
     /// wake status can only be sent after a client has opted in with a request.
     private enum LegacyMessage: Codable, Equatable {
         case welcome(mac: String, directTouch: Bool?)
+        case notice(String?)
         case streamPaused
     }
 
@@ -196,6 +197,23 @@ struct SessionCheck {
         let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true, navigation: true))
         guard try decoder.decode(LegacyMessage.self, from: newWelcome) == .welcome(mac: "New Mac", directTouch: true) else {
             throw DesktopVideoError("Legacy client cannot read the new welcome.")
+        }
+        for reason in DesktopNoticeReason.allCases {
+            let text = reason.legacyMessage
+            let tagged = ControlMessage.notice(text, reason: reason)
+            let data = try encoder.encode(tagged)
+            let old = try encoder.encode(LegacyMessage.notice(text))
+            guard try decoder.decode(ControlMessage.self, from: data) == tagged,
+                  try decoder.decode(LegacyMessage.self, from: data) == .notice(text),
+                  try decoder.decode(ControlMessage.self, from: old) == .notice(text),
+                  DesktopNoticeReason(legacyMessage: text) == reason else {
+                throw DesktopVideoError("Desktop notice compatibility failed for \(reason).")
+            }
+        }
+        let clear = try encoder.encode(ControlMessage.notice(nil))
+        guard try decoder.decode(LegacyMessage.self, from: clear) == .notice(nil),
+              DesktopNoticeReason(legacyMessage: "Allow Screen Recording.") == nil else {
+            throw DesktopVideoError("Clearing a notice or reporting a permission issue changed the display state.")
         }
         let unknown = Data(#"{"futureControl":{}}"#.utf8)
         do {
@@ -221,12 +239,12 @@ struct SessionCheck {
             throw DesktopVideoError("An active console did not report ready.")
         }
         mac.displaySleeping = true
-        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .waking,
+        guard mac.displayNotice == .displayAsleep, mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .waking,
               mac.wakeStatus(pending: false) == .unavailable else {
             throw DesktopVideoError("Sleeping display lost wake connectivity or allowed streaming.")
         }
         mac.locked = true
-        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .locked else {
+        guard mac.displayNotice == .locked, mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .locked else {
             throw DesktopVideoError("Waking a locked display did not require local unlock.")
         }
         mac.displaySleeping = false
@@ -242,7 +260,7 @@ struct SessionCheck {
             throw DesktopVideoError("An inactive console accepted remote access.")
         }
         mac = DesktopAvailability(onConsole: true, hasDisplay: false)
-        guard mac.canListen, !mac.canStream, mac.wakeStatus(pending: false) == .unavailable else {
+        guard mac.displayNotice == .noDisplay, mac.canListen, !mac.canStream, mac.wakeStatus(pending: true) == .unavailable else {
             throw DesktopVideoError("A missing display was reported ready.")
         }
     }

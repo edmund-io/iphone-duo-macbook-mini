@@ -24,7 +24,8 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var supportsDirectTouch = false
     @Published private(set) var supportsDisplayWake = false
     @Published private(set) var supportsNavigation = false
-    @Published private(set) var wakeState: RemoteWakeState?
+    @Published private var wakeState: RemoteWakeState?
+    @Published private var noticeReason: DesktopNoticeReason?
     @Published private(set) var nearby: [NearbyMac] = []
     @Published private(set) var discoveryNote: String?
     @Published private(set) var savedName: String?
@@ -40,24 +41,34 @@ final class PhoneSession: ObservableObject {
     private var tries = 0
     private var viewing = false
     private var connectionIsAutomatic = false
-    @Published private(set) var hostNotice: String?
+    @Published private var hostMessage: String?
+    @Published private var pairingWarning: String?
+    var connectionNotice: String? { hostMessage ?? pairingWarning }
     var pairingManually: Bool { connecting && !connectionIsAutomatic }
 
+    var macIsLocked: Bool { connected && (noticeReason == .locked || wakeState == .locked) }
+
+    var desktopPlaceholderTitle: String {
+        guard connected else { return "Connect to your Mac" }
+        return macIsLocked ? "Mac is locked" : "Waiting for desktop"
+    }
+
     var displayStatus: String {
-        switch wakeState {
+        if macIsLocked { return "Unlock in Screens or another screen-sharing client, then switch back here with it connected." }
+        return switch wakeState {
         case .waking: "Waking the Mac’s display…"
-        case .locked: "Your Mac is awake and locked. Unlock the Mac to resume sharing."
-        case .unavailable: "The display is unavailable. Check the Mac’s power and external display."
-        case .ready, nil: status
+        case .unavailable where noticeReason == .displayAsleep: "The display didn’t wake. Check the monitor and try again."
+        default: status
         }
     }
 
     var canRequestDisplayWake: Bool {
-        connected && supportsDisplayWake && !streamReady && wakeState != .locked && wakeState != .waking
+        viewing && connected && supportsDisplayWake && !streamReady && noticeReason == .displayAsleep
+            && !macIsLocked && wakeState != .waking
     }
 
     func wakeDisplay() {
-        guard viewing, canRequestDisplayWake else { return }
+        guard canRequestDisplayWake else { return }
         wakeState = .waking
         link?.send(.wakeDisplay)
     }
@@ -184,7 +195,6 @@ final class PhoneSession: ObservableObject {
         link = channel
         connectionIsAutomatic = automatic
         connecting = true
-        hostNotice = nil
         status = "Connecting to Mac…"
         channel.onWaiting = { [weak self] reason in
             self?.status = "Waiting for the network. Check Local Network access or the Tailscale connection. " + reason
@@ -209,19 +219,23 @@ final class PhoneSession: ObservableObject {
                     self.savedName = mac
                     self.savedAddress = address
                 } catch {
-                    self.hostNotice = "Connected for this session. Couldn’t save the pairing in Keychain."
-                    self.status = self.hostNotice ?? "Connected."
+                    let warning = "Connected for this session. Couldn’t save the pairing in Keychain."
+                    self.pairingWarning = warning
+                    self.status = warning
                 }
                 channel.send(.setViewing(self.viewing))
             case .wakeStatus(let state) where self.connected && self.supportsDisplayWake:
                 if self.viewing && !self.streamReady { self.wakeState = state }
-            case .notice(let message):
-                self.hostNotice = message
-                self.status = message ?? (self.streamReady ? "Connected to \(self.savedName ?? "Mac")." : "Waiting for the desktop…")
-            case .streamPaused:
+            case let .notice(message, reason) where self.connected:
+                let currentReason = reason ?? DesktopNoticeReason(legacyMessage: message)
+                if currentReason != .displayAsleep || self.noticeReason != currentReason { self.wakeState = nil }
+                self.noticeReason = currentReason
+                self.hostMessage = message
+                self.status = self.connectionNotice ?? (self.streamReady ? "Connected to \(self.savedName ?? "Mac")." : "Waiting for the desktop…")
+            case .streamPaused where self.connected:
                 self.streamReady = false
                 self.video.reset()
-                self.status = self.hostNotice ?? "The Mac paused screen sharing."
+                self.status = self.connectionNotice ?? "The Mac paused screen sharing."
             default: channel.close("Unexpected response from the Mac.")
             }
         }
@@ -232,23 +246,16 @@ final class PhoneSession: ObservableObject {
             }
             if self.viewing, self.video.receive(bytes), !self.streamReady {
                 self.wakeState = nil
+                self.noticeReason = nil
                 self.streamReady = true
-                self.status = self.hostNotice ?? "Connected to \(self.savedName ?? "Mac")."
+                self.status = self.connectionNotice ?? "Connected to \(self.savedName ?? "Mac")."
             }
             channel.acknowledge(sequence)
         }
         channel.onClose = { [weak self, weak channel] reason in
             guard let self, let channel, self.link === channel else { return }
             let shouldRetry = self.connected || self.connectionIsAutomatic
-            self.link = nil
-            self.connected = false
-            self.supportsDirectTouch = false
-            self.supportsDisplayWake = false
-            self.supportsNavigation = false
-            self.wakeState = nil
-            self.connecting = false
-            self.streamReady = false
-            self.video.reset()
+            self.clearConnection()
             self.status = "Connection closed. Check the Mac address, sharing and pairing key."
             if let reason { self.status += " \(reason)" }
             if shouldRetry { self.scheduleRetry() }
@@ -268,9 +275,9 @@ final class PhoneSession: ObservableObject {
     }
 
     func send(_ action: InputAction) {
-        guard connected, viewing else { return }
-        if case .desktop = action, !supportsDirectTouch || !streamReady { return }
-        if case .navigation = action, !supportsNavigation || !streamReady { return }
+        guard connected, viewing, streamReady || action == .releaseAll else { return }
+        if case .desktop = action, !supportsDirectTouch { return }
+        if case .navigation = action, !supportsNavigation { return }
         link?.send(.input(action))
     }
 
@@ -289,17 +296,23 @@ final class PhoneSession: ObservableObject {
 
     private func discardLink() {
         let previous = link
-        link = nil
+        clearConnection()
         previous?.send(.input(.releaseAll))
         previous?.close()
+    }
+
+    private func clearConnection() {
+        link = nil
         connected = false
         supportsDirectTouch = false
         supportsDisplayWake = false
         supportsNavigation = false
         wakeState = nil
+        noticeReason = nil
         connecting = false
         streamReady = false
-        hostNotice = nil
+        hostMessage = nil
+        pairingWarning = nil
         video.reset()
     }
 }

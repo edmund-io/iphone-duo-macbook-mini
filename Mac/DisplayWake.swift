@@ -9,13 +9,23 @@ struct DesktopAvailability: Equatable {
     var hasDisplay = false
 
     var canListen: Bool { onConsole && !systemSleeping }
-    var canStream: Bool { canListen && !locked && !displaySleeping && hasDisplay }
+    var canStream: Bool { canListen && displayNotice == nil }
+
+    var displayNotice: DesktopNoticeReason? {
+        if locked { return .locked }
+        if displaySleeping { return .displayAsleep }
+        if !hasDisplay { return .noDisplay }
+        return nil
+    }
 
     func wakeStatus(pending: Bool) -> RemoteWakeState {
         guard canListen else { return .unavailable }
-        if locked { return .locked }
-        if canStream { return .ready }
-        return pending ? .waking : .unavailable
+        switch displayNotice {
+        case .locked: return .locked
+        case .displayAsleep: return pending ? .waking : .unavailable
+        case .noDisplay: return .unavailable
+        case nil: return .ready
+        }
     }
 }
 

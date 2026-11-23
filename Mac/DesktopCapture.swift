@@ -108,7 +108,7 @@ final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let image = sample.imageBuffer else { return }
             offer(image)
         case .blank, .suspended:
-            onPacket(.failure(DesktopVideoError("The Mac display stopped sharing. Wake or unlock the Mac and reconnect.")))
+            onPacket(.failure(DesktopVideoError("macOS paused display capture.")))
         default: break
         }
     }
