@@ -7,7 +7,7 @@ struct GestureEngine {
     private static let motionThreshold: CGFloat = 2
     private static let tapAllowance: CGFloat = 6
     private enum Phase {
-        case idle, oneFinger, moving, dragging, twoFingers, rightTapEnding
+        case idle, oneFinger, moving, dragging, twoFingers, threeFingers, rightTapEnding
         case scrolling, ignored
     }
 
@@ -41,6 +41,7 @@ struct GestureEngine {
             switch contacts.count {
             case 1: phase = .oneFinger
             case 2: phase = phase == .moving ? .scrolling : .twoFingers
+            case 3 where phase != .moving: phase = .threeFingers
             default: phase = .ignored
             }
             origins = contacts
@@ -80,7 +81,21 @@ struct GestureEngine {
         case .twoFingers:
             let threshold = ending ? Self.tapAllowance : Self.motionThreshold
             if exceedsTapAllowance { rightTapEligible = false }
-            if Self.distance(current, previousCenter) > threshold { phase = .scrolling }
+            let travel = Self.distance(current, previousCenter)
+            if travel > threshold {
+                // A fingertip settling before the third one lands can move the
+                // midpoint. For small displacements, wait for both to move.
+                let dx = current.x - previousCenter.x, dy = current.y - previousCenter.y
+                let together = contacts.allSatisfy { id, point in
+                    guard let start = origins[id] else { return false }
+                    return (point.x - start.x) * dx + (point.y - start.y) * dy > 0
+                }
+                if travel > Self.tapAllowance || together { phase = .scrolling }
+            }
+        case .threeFingers:
+            guard let action = ThreeFingerSwipe.action(from: origins, to: contacts) else { return [] }
+            phase = .ignored
+            return [action]
         case .rightTapEnding where exceedsTapAllowance:
             phase = .ignored
         default:
@@ -111,9 +126,9 @@ struct GestureEngine {
         return [.dragBegin]
     }
 
-    mutating func end(_ ended: [Int: CGPoint], at time: TimeInterval) -> [InputAction] {
+    mutating func end(_ ended: [Int: CGPoint], at time: TimeInterval, lastSample: [Int: CGPoint]? = nil) -> [InputAction] {
         guard ended.keys.contains(where: { contacts[$0] != nil }) else { return [] }
-        var actions = move(ended, ending: true)
+        var actions = move(lastSample ?? ended, ending: true)
         actions += finishScroll(.ended)
         let point = center
         for id in ended.keys { contacts.removeValue(forKey: id) }

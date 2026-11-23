@@ -16,6 +16,10 @@ enum MediaKey: String, Codable {
     case brightnessDown, brightnessUp, previous, playPause, next, mute, volumeDown, volumeUp
 }
 
+enum MacNavigation: String, Codable, CaseIterable {
+    case spaceLeft, spaceRight, missionControl, appWindows
+}
+
 /// Position within the captured display, from its top-left (0, 0) to bottom-right (1, 1).
 struct DesktopPoint: Codable, Equatable {
     let x: Double
@@ -37,6 +41,7 @@ enum InputAction: Codable, Equatable {
     case key(code: UInt16, modifiers: KeyModifiers)
     case text(String)
     case media(MediaKey)
+    case navigation(MacNavigation)
     case desktop(DesktopPointerEvent, at: DesktopPoint)
 }
 
@@ -46,7 +51,7 @@ enum RemoteWakeState: String, Codable {
 
 enum ControlMessage: Codable, Equatable {
     case hello(device: String)
-    case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil)
+    case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil, navigation: Bool? = nil)
     case wakeDisplay
     case wakeStatus(state: RemoteWakeState)
     case setViewing(Bool)

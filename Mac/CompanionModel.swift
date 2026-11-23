@@ -287,7 +287,7 @@ final class CompanionModel: NSObject, ObservableObject {
             let name = String(device.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
             peer = name.isEmpty ? "iPhone Duo" : name
             problem = nil
-            transport.send(.welcome(mac: Self.computerName, directTouch: true, wakeDisplay: true))
+            transport.send(.welcome(mac: Self.computerName, directTouch: true, wakeDisplay: true, navigation: true))
         case .wakeDisplay:
             requestDisplayWake()
         case let .setViewing(viewing):

@@ -57,8 +57,9 @@ import Foundation
         precondition(viewport.frame == fitFrame)
         checkTabletTouch()
         checkTwoFingerModes()
+        checkThreeFingerGestures()
         try checkWelcomeCompatibility()
-        print("Verified Tablet and Pointer gestures, hold and scroll timing, pan and zoom, cancellation and legacy welcome compatibility.")
+        print("Verified Tablet and Pointer gestures, three-finger navigation, pan and zoom, cancellation and legacy welcome compatibility.")
     }
 
     private static func checkTabletTouch() {
@@ -140,6 +141,72 @@ import Foundation
                 precondition(actions == [.desktop(.scroll(dx: 20, dy: 0, phase: .began), at: center)])
                 precondition(viewport.point(at: CGPoint(x: 100, y: 100)) == center)
             }
+        }
+    }
+
+    private static func checkThreeFingerGestures() {
+        let group = [1: CGPoint(x: 60, y: 95), 2: CGPoint(x: 100, y: 100), 3: CGPoint(x: 140, y: 105)]
+        let pair = group.filter { $0.key != 3 }
+        let third = [3: group[3]!]
+        let right = group.mapValues { CGPoint(x: $0.x + 40, y: $0.y) }
+        let up = group.mapValues { CGPoint(x: $0.x, y: $0.y - 40) }
+        for mode in DesktopTouchMode.allCases {
+            var viewport = DesktopViewport(bounds: CGRect(x: 0, y: 0, width: 200, height: 200),
+                                           videoSize: CGSize(width: 1920, height: 1080))
+            var touch = DesktopGestures(mode: mode)
+
+            // All fingers must begin inside the video, including the first of a staggered chord.
+            let margin = [1: CGPoint(x: 60, y: 20)]
+            _ = touch.begin(margin, at: 0, viewport: viewport)
+            _ = touch.move([1: group[1]!], at: 0.02, viewport: &viewport)
+            _ = touch.begin(group.filter { $0.key != 1 }, at: 0.04, viewport: viewport)
+            precondition(touch.end(right, at: 0.3, viewport: &viewport).isEmpty)
+
+            viewport.pinch(from: group[2]!, to: group[2]!, scale: 2)
+            let originalFrame = viewport.frame
+            _ = touch.begin(pair, at: 1, viewport: viewport)
+            _ = touch.begin(third, at: 1.03, viewport: viewport)
+            precondition(touch.move(right, at: 1.2, viewport: &viewport) == [.navigation(.spaceLeft)])
+            precondition(touch.move(up, at: 1.3, viewport: &viewport).isEmpty)
+            precondition(touch.end(third, at: 1.4, viewport: &viewport).isEmpty)
+            precondition(touch.end(pair, at: 1.5, viewport: &viewport).isEmpty && viewport.frame == originalFrame)
+
+            _ = touch.begin(group, at: 2, viewport: viewport)
+            // UIKit can deliver the first sample beyond the threshold on lift,
+            // with new positions for both fingers that remain on the glass.
+            let firstUp = [3: up[3]!]
+            precondition(touch.end(firstUp, at: 2.2, viewport: &viewport, lastSample: up) == [.navigation(.missionControl)])
+            precondition(touch.end(up.filter { $0.key != 3 }, at: 2.3, viewport: &viewport).isEmpty)
+            _ = touch.begin(group, at: 3, viewport: viewport)
+            _ = touch.begin([4: CGPoint(x: 170, y: 95)], at: 3.01, viewport: viewport)
+            precondition(touch.end([4: CGPoint(x: 170, y: 95)], at: 3.1, viewport: &viewport).isEmpty)
+            precondition(touch.end(right, at: 3.2, viewport: &viewport).isEmpty)
+
+            // Adding a third finger during a committed scroll, pinch or drag must never switch Spaces.
+            viewport.fit()
+            _ = touch.begin(pair, at: 4, viewport: viewport)
+            let scroll = pair.mapValues { CGPoint(x: $0.x, y: $0.y + 14) }
+            let anchor = viewport.point(at: CGPoint(x: 80, y: 97.5))!
+            precondition(touch.move(scroll, at: 4.1, viewport: &viewport) ==
+                         [.desktop(.scroll(dx: 0, dy: 14, phase: .began), at: anchor)])
+            precondition(touch.begin(third, at: 4.2, viewport: viewport) ==
+                         [.desktop(.scroll(dx: 0, dy: 0, phase: .cancelled), at: anchor)])
+            precondition(touch.end(right, at: 4.4, viewport: &viewport).isEmpty)
+            _ = touch.begin(pair, at: 5, viewport: viewport)
+            let spread = [1: CGPoint(x: 40, y: 95), 2: CGPoint(x: 120, y: 100)]
+            precondition(touch.move(spread, at: 5.1, viewport: &viewport).isEmpty && viewport.zoom > 1)
+            precondition(touch.begin(third, at: 5.2, viewport: viewport).isEmpty)
+            precondition(touch.end(right, at: 5.3, viewport: &viewport).isEmpty)
+
+            _ = touch.begin([1: group[1]!], at: 6, viewport: viewport)
+            let drag = touch.move([1: right[1]!], at: 6.6, viewport: &viewport)
+            precondition(drag.count == 2)
+            precondition(touch.begin(group.filter { $0.key != 1 }, at: 6.7, viewport: viewport) == [.releaseAll])
+            precondition(touch.end(up, at: 6.8, viewport: &viewport).isEmpty)
+
+            _ = touch.begin(group, at: 7, viewport: viewport)
+            precondition(touch.cancel().isEmpty)
+            precondition(touch.end(right, at: 7.2, viewport: &viewport).isEmpty)
         }
     }
 

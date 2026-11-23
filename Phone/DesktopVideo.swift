@@ -84,12 +84,14 @@ struct DesktopVideoView: UIViewRepresentable {
     func updateUIView(_ surface: Surface, context: Context) {
         surface.show(video.layer, size: video.presentationSize,
                      interactive: interactionEnabled && session.streamReady,
-                     send: session.send, resetID: resetID, touchMode: touchMode)
+                     send: session.send, resetID: resetID, touchMode: touchMode,
+                     supportsNavigation: session.supportsNavigation)
     }
 
     static func dismantleUIView(_ surface: Surface, coordinator: ()) { surface.detach() }
 
     final class Surface: UIView {
+        override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
         private weak var videoLayer: CALayer?
         private var viewport = DesktopViewport(bounds: .zero, videoSize: .zero)
         private var gestures = DesktopGestures()
@@ -132,18 +134,22 @@ struct DesktopVideoView: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         func show(_ video: CALayer, size: CGSize, interactive enabled: Bool, send: @escaping (InputAction) -> Void,
-                  resetID: Int, touchMode: DesktopTouchMode) {
+                  resetID: Int, touchMode: DesktopTouchMode, supportsNavigation: Bool) {
             if videoLayer !== video || viewport.videoSize != size || self.resetID != resetID || (interactive && !enabled) {
                 cancelInput()
                 viewport = DesktopViewport(bounds: bounds, videoSize: size)
             }
             emit(gestures.setMode(touchMode))
+            let gestureHint: String
             switch touchMode {
             case .tablet:
-                accessibilityHint = "Swipe to scroll. Hold, then drag to move an item. Pinch to zoom, slide two fingers to pan when zoomed, or tap with two fingers to right-click."
+                gestureHint = "Swipe to scroll. Hold, then drag to move an item. Pinch to zoom, slide two fingers to pan when zoomed, or tap with two fingers to right-click."
             case .pointer:
-                accessibilityHint = "Tap to click, drag to move, use two fingers to scroll or right-click, and pinch to zoom."
+                gestureHint = "Tap to click, drag to move, use two fingers to scroll or right-click, and pinch to zoom."
             }
+            accessibilityHint = supportsNavigation
+                ? gestureHint + " Swipe three fingers sideways to switch desktops, up for Mission Control, or down for app windows."
+                : gestureHint
             self.resetID = resetID
             interactive = enabled
             self.send = send
@@ -206,7 +212,8 @@ struct DesktopVideoView: UIViewRepresentable {
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard interactive, let time = touches.map(\.timestamp).max() else { return }
-            emit(gestures.end(locations(touches), at: time, viewport: &viewport))
+            let sample = event?.allTouches?.filter { $0.view === self } ?? touches
+            emit(gestures.end(locations(touches), at: time, viewport: &viewport, lastSample: locations(sample)))
             positionVideo()
         }
 

@@ -3,12 +3,20 @@ import UIKit
 
 struct Trackpad: UIViewRepresentable {
     var send: (InputAction) -> Void
+    let supportsNavigation: Bool
 
     func makeUIView(context: Context) -> Surface { Surface() }
-    func updateUIView(_ view: Surface, context: Context) { view.send = send }
+    func updateUIView(_ view: Surface, context: Context) {
+        view.send = send
+        let basics = "Move with one finger. Tap to click, hold to drag. Use two fingers to scroll or right-click."
+        view.accessibilityHint = supportsNavigation
+            ? basics + " Swipe three fingers sideways to switch Spaces, up for Mission Control, or down for app windows."
+            : basics
+    }
     static func dismantleUIView(_ view: Surface, coordinator: ()) { view.cancelInput() }
 
     final class Surface: UIView {
+        override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
         var send: (InputAction) -> Void = { _ in }
         private var gestures = GestureEngine()
         private var hold: Timer?
@@ -22,7 +30,6 @@ struct Trackpad: UIViewRepresentable {
             isAccessibilityElement = true
             accessibilityLabel = "Trackpad"
             accessibilityTraits = .allowsDirectInteraction
-            accessibilityHint = "Move with one finger. Tap to click, hold to drag. Use two fingers to scroll or right-click."
         }
         required init?(coder: NSCoder) { nil }
 
@@ -50,12 +57,14 @@ struct Trackpad: UIViewRepresentable {
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            emit(gestures.move(locations(touches)))
+            let contacts = event?.allTouches?.filter { $0.view === self } ?? touches
+            emit(gestures.move(locations(contacts)))
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             hold?.invalidate()
-            emit(gestures.end(locations(touches), at: ProcessInfo.processInfo.systemUptime))
+            let sample = event?.allTouches?.filter { $0.view === self } ?? touches
+            emit(gestures.end(locations(touches), at: ProcessInfo.processInfo.systemUptime, lastSample: locations(sample)))
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancelInput() }

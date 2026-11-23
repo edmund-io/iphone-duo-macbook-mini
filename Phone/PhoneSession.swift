@@ -23,6 +23,7 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var streamReady = false
     @Published private(set) var supportsDirectTouch = false
     @Published private(set) var supportsDisplayWake = false
+    @Published private(set) var supportsNavigation = false
     @Published private(set) var wakeState: RemoteWakeState?
     @Published private(set) var nearby: [NearbyMac] = []
     @Published private(set) var discoveryNote: String?
@@ -192,9 +193,10 @@ final class PhoneSession: ObservableObject {
         channel.onControl = { [weak self, weak channel] message in
             guard let self, let channel, self.link === channel else { return }
             switch message {
-            case .welcome(let mac, let directTouch, let wakeDisplay) where !self.connected:
+            case .welcome(let mac, let directTouch, let wakeDisplay, let navigation) where !self.connected:
                 self.supportsDirectTouch = directTouch == true
                 self.supportsDisplayWake = wakeDisplay == true
+                self.supportsNavigation = navigation == true
                 self.connected = true
                 self.connecting = false
                 self.tries = 0
@@ -242,6 +244,7 @@ final class PhoneSession: ObservableObject {
             self.connected = false
             self.supportsDirectTouch = false
             self.supportsDisplayWake = false
+            self.supportsNavigation = false
             self.wakeState = nil
             self.connecting = false
             self.streamReady = false
@@ -267,6 +270,7 @@ final class PhoneSession: ObservableObject {
     func send(_ action: InputAction) {
         guard connected, viewing else { return }
         if case .desktop = action, !supportsDirectTouch || !streamReady { return }
+        if case .navigation = action, !supportsNavigation || !streamReady { return }
         link?.send(.input(action))
     }
 
@@ -291,6 +295,7 @@ final class PhoneSession: ObservableObject {
         connected = false
         supportsDirectTouch = false
         supportsDisplayWake = false
+        supportsNavigation = false
         wakeState = nil
         connecting = false
         streamReady = false

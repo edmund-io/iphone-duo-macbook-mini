@@ -47,7 +47,7 @@ struct SessionCheck {
             if let capture { capture.queue.sync { capture.offer(raw) } }
         }
         var disconnections = 0
-        let welcome = ControlMessage.welcome(mac: "Loopback", directTouch: true, wakeDisplay: true)
+        let welcome = ControlMessage.welcome(mac: "Loopback", directTouch: true, wakeDisplay: true, navigation: true)
         host.onMessage = { message in
             hostMessages.append(message)
             switch message {
@@ -100,7 +100,7 @@ struct SessionCheck {
         client.onFrame = { received.append(($0, $1)) }
         client.start()
         defer { client.close() }
-        try await wait("Mac welcome with wake support") { controls == [welcome] }
+        try await wait("Mac welcome with wake and navigation support") { controls == [welcome] }
         let actions: [ControlMessage] = [
             .wakeDisplay, .setViewing(true), .input(.dragBegin), .input(.move(dx: 4, dy: 6)),
             .input(.dragEnd), .input(.key(code: 0, modifiers: .command)),
@@ -108,7 +108,7 @@ struct SessionCheck {
             .input(.desktop(.dragBegin, at: DesktopPoint(x: 0.3, y: 0.7))),
             .input(.desktop(.dragMove, at: DesktopPoint(x: 0.6, y: 0.2))),
             .input(.desktop(.dragEnd, at: DesktopPoint(x: 0.6, y: 0.2))), .input(.releaseAll)
-        ]
+        ] + MacNavigation.allCases.map { .input(.navigation($0)) }
         actions.forEach(client.send)
         try await wait("ordered input including release") { hostMessages == [.hello(device: "Test Duo")] + actions }
         try await wait("paired wake replies in order") {
@@ -189,7 +189,11 @@ struct SessionCheck {
         guard try decoder.decode(ControlMessage.self, from: firstWelcome) == .welcome(mac: "First Mac") else {
             throw DesktopVideoError("Original welcome is no longer supported.")
         }
-        let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true))
+        let wakeOnly = Data(#"{"welcome":{"mac":"Wake Mac","directTouch":true,"wakeDisplay":true}}"#.utf8)
+        guard try decoder.decode(ControlMessage.self, from: wakeOnly) == .welcome(mac: "Wake Mac", directTouch: true, wakeDisplay: true) else {
+            throw DesktopVideoError("A pre-navigation companion incorrectly advertised navigation.")
+        }
+        let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true, navigation: true))
         guard try decoder.decode(LegacyMessage.self, from: newWelcome) == .welcome(mac: "New Mac", directTouch: true) else {
             throw DesktopVideoError("Legacy client cannot read the new welcome.")
         }

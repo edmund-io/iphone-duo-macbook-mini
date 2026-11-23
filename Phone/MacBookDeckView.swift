@@ -4,6 +4,7 @@ struct MacBookDeckView: View {
     let send: (InputAction) -> Void
     let openSettings: () -> Void
     let generation: Int
+    let supportsNavigation: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -44,7 +45,7 @@ struct MacBookDeckView: View {
                     .position(x: width / 2, y: height * 0.333)
                     .id(generation)
 
-                Trackpad(send: send)
+                Trackpad(send: send, supportsNavigation: supportsNavigation)
                     .background(pad.fill(.black.opacity(0.015)))
                     .overlay(pad.strokeBorder(.black.opacity(0.22), lineWidth: 0.7).allowsHitTesting(false))
                     .frame(width: width * 0.417, height: height * 0.368)

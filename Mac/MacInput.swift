@@ -69,7 +69,26 @@ final class MacInput {
             media(key)
         case let .desktop(event, position):
             desktop(event, at: position)
+        case let .navigation(action):
+            navigate(action)
         }
+    }
+
+    private func navigate(_ action: MacNavigation) {
+        // Finish a mouse gesture before macOS changes the desktop underneath it.
+        releaseAll()
+        // With separate Spaces, the display under the pointer receives the shortcut.
+        let location = cursor()
+        if !displayBounds.isEmpty && !displayBounds.contains(location) {
+            mouse(.mouseMoved, at: CGPoint(x: displayBounds.midX, y: displayBounds.midY), from: location)
+        }
+        let arrow = switch action {
+        case .spaceLeft: kVK_LeftArrow
+        case .spaceRight: kVK_RightArrow
+        case .missionControl: kVK_UpArrow
+        case .appWindows: kVK_DownArrow
+        }
+        key(UInt16(arrow), modifiers: .control)
     }
 
     private func desktop(_ event: DesktopPointerEvent, at position: DesktopPoint) {

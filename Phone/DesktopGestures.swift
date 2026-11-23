@@ -56,7 +56,7 @@ struct DesktopViewport {
 }
 
 struct DesktopGestures {
-    private enum Phase { case idle, one, drag, oneScroll, two, twoScroll, pinch, pan, finishingRightTap, ignored }
+    private enum Phase { case idle, one, drag, oneScroll, two, twoScroll, pinch, pan, three, finishingRightTap, ignored }
     private(set) var mode: DesktopTouchMode
     private var phase = Phase.idle
     private var contacts: [Int: CGPoint] = [:]
@@ -99,6 +99,15 @@ struct DesktopGestures {
         }
         previousTap = nil
         let releases = endRemoteGesture(cancelled: true)
+        if contacts.count == 3,
+           wasEmpty || phase == .one || (phase == .two && rightTapPossible),
+           contacts.values.allSatisfy({ viewport.point(at: $0) != nil }) {
+            // Measure from when the third finger landed. An active drag, scroll
+            // or pinch cannot become a system navigation gesture.
+            starts = contacts
+            phase = .three
+            return releases
+        }
         guard contacts.count == 2, (wasEmpty || phase == .one || phase == .drag || phase == .oneScroll),
               contacts.values.allSatisfy({ viewport.point(at: $0) != nil }) else {
             phase = .ignored
@@ -118,6 +127,10 @@ struct DesktopGestures {
     mutating func move(_ changed: [Int: CGPoint], at time: TimeInterval, viewport: inout DesktopViewport) -> [InputAction] {
         for (id, location) in changed where contacts[id] != nil { contacts[id] = location }
         switch phase {
+        case .three:
+            guard let action = ThreeFingerSwipe.action(from: starts, to: contacts) else { return [] }
+            phase = .ignored
+            return [action]
         case .one, .drag, .oneScroll:
             guard let location = contacts.values.first, let start = starts.values.first, let anchor,
                   let current = viewport.point(at: location, clamp: true) else { return [] }
@@ -173,10 +186,14 @@ struct DesktopGestures {
         }
     }
 
-    mutating func end(_ lifted: [Int: CGPoint], at time: TimeInterval, viewport: inout DesktopViewport) -> [InputAction] {
+    mutating func end(_ lifted: [Int: CGPoint], at time: TimeInterval, viewport: inout DesktopViewport,
+                      lastSample: [Int: CGPoint]? = nil) -> [InputAction] {
         guard !lifted.isEmpty, lifted.keys.contains(where: { contacts[$0] != nil }) else { return [] }
         var actions: [InputAction] = []
-        if lifted.contains(where: { contacts[$0.key] != $0.value }) { actions = move(lifted, at: time, viewport: &viewport) }
+        let sample = lastSample ?? lifted
+        if sample.contains(where: { id, point in contacts[id].map { $0 != point } ?? false }) {
+            actions = move(sample, at: time, viewport: &viewport)
+        }
         let before = phase
         if before == .drag, let p = contacts.values.first, let end = viewport.point(at: p, clamp: true) {
             actions.append(.desktop(.dragEnd, at: end))

@@ -85,7 +85,7 @@ struct LaptopView: View {
                     HingeBand().frame(height: gap)
                     if mode == .macBook {
                         MacBookDeckView(send: session.send, openSettings: openSettings,
-                                        generation: touchGeneration)
+                                        generation: touchGeneration, supportsNavigation: session.supportsNavigation)
                     } else {
                         mobileDeck
                     }
@@ -238,7 +238,7 @@ struct LaptopView: View {
                 KeyboardDeck(mode: .mobile, send: session.send)
                     .frame(height: keyboardHeight)
                     .id(touchGeneration)
-                Trackpad(send: session.send)
+                Trackpad(send: session.send, supportsNavigation: session.supportsNavigation)
                     .frame(width: max(12, (size.width - 2 * pad) * (size.width < 430 ? 0.86 : 0.68)))
                     .frame(maxHeight: .infinity)
                     .background(LinearGradient(colors: [Color(white: 0.74), Color(white: 0.80)],

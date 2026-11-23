@@ -41,6 +41,17 @@ Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so
 
 **If the whole Mac sleeps**, the companion and Tailscale on that Mac cannot process the phone’s request. For true remote wake, a reachable device at home must send the wake request on the Mac’s local network. A router can fill that role if its firmware supports private remote access and local Wake-on-LAN. A supported, wake-capable Ethernet connection is the more predictable setup. Mac wake over Wi-Fi depends on the hardware and network. Turning on **Wake for network access** alone does not establish a cellular wake path. [Tailscale’s Wake-on-LAN guide](https://tailscale.com/blog/wake-on-lan-tailscale-upsnap) · [Apple’s network wake settings](https://support.apple.com/en-sg/guide/mac-help/mh27905/mac)
 
+### Cellular display-wake checklist
+
+Try this once while you’re beside the MacBook so you can see the monitor and unlock it if needed.
+
+1. Leave the MacBook plugged in with its external display connected, Mac Companion sharing, and Tailscale on both devices. Keep the computer awake on power.
+2. Turn off Wi-Fi **on the Duo only**. In Duo Remote, connect to the Mac’s Tailscale address and confirm you can see and control the desktop over cellular.
+3. Fold the Duo. On the Mac, run `pmset displaysleepnow` in Terminal to put just the display to sleep. Once it goes dark, leave the Mac keyboard and mouse alone.
+4. Unfold the Duo. When it reconnects, tap **Wake display** and give the monitor about ten seconds to wake. If the Duo reports that the Mac is locked, unlock it through macOS. Once the desktop returns, scroll a window from the Duo to confirm control. You can now turn phone Wi-Fi back on.
+
+If the phone cannot reconnect, check the Mac’s power and Tailscale connection. **Wake display** requires a reachable companion. A Mac put to sleep from the Apple menu requires a separate network-wake setup.
+
 ## Controls
 
 **Tablet** is the default in both open layouts. Swipe a document to scroll it, or rest your finger on a title bar for about half a second, then move to drag the window. Choose **Desktop touch → Pointer** in connection settings for immediate one-finger dragging. The app remembers your choice.
@@ -56,6 +67,17 @@ Pair on home Wi-Fi first. Install and sign in to Tailscale on the Mac and Duo so
 | Tap **Fit** | Show the whole desktop | Same |
 
 Touches starting in a black margin are ignored. In laptop pose, zoom affects only the desktop pane. The lower trackpad moves the pointer relative to its current position. Tap to click, double-tap to double-click, use two fingers to right-click or scroll, and hold a finger still before moving to drag. Changing layout, folding the phone or leaving the app releases held input.
+
+**Three-finger navigation** works on the desktop image in either touch mode and on the lower trackpad with either keyboard. Place three fingertips together on one surface, then swipe. Lift all three before the next swipe.
+
+| Swipe | What opens on the Mac |
+| --- | --- |
+| Left | The next Space or full-screen app to the right |
+| Right | The previous Space or full-screen app to the left |
+| Up | Mission Control |
+| Down | App Exposé, showing windows of the current app |
+
+Each swipe triggers one macOS keyboard shortcut. To try horizontal swipes, open a second Space or put an app in full screen. If a swipe has no effect, check **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**. The companion uses the standard **Control–arrow** bindings. Update both apps for navigation. [Apple’s guide to Spaces](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac) · [Mac gestures](https://support.apple.com/en-us/102482)
 
 **Mobile** is the default keyboard. Tap **123** for numbers and symbols. **MacBook** provides a US ANSI layout with dual legends, six staggered rows, hardware controls and inverted-T arrows. Tap **fn** to switch between hardware controls and F1–F12. Use the round key at the top right for connection and layout settings. The keyboard choice persists. Tap a modifier followed by a letter for shortcuts such as ⌘C. A plain printable key sends once on finger-down. A shortcut or hardware action fires when you lift inside the key.
 
@@ -82,6 +104,10 @@ xcodebuild -project DuoRemote.xcodeproj -scheme 'Duo Remote' -destination 'platf
 ```
 
 The checks exercise keyboard timing, Tablet and Pointer gestures, zoomed coordinates, Mac input, hardware H.264 and the encrypted session under backpressure. Wake checks cover older app versions, rejection before pairing, ordered wake replies, and capture and input gating for display sleep, system sleep and lock. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
+
+### Three-finger navigation — November 23, 2026
+
+On the physical Duo and paired MacBook, a three-finger swipe up on the live desktop opened Mission Control. A sideways three-finger swipe on the lower trackpad switched Spaces. Automated checks covered all four directions, staggered contacts, cancellation, and delivery over the encrypted connection. The Mac input tests checked the generated Control–arrow events. App Exposé was verified at the event level.
 
 ### Tablet gestures and display wake — November 23, 2026
 

@@ -41,6 +41,34 @@ struct MacInputCheck {
         precondition(events[2].flags.contains([.maskCommand, .maskShift]))
         precondition(events.last?.flags == [])
         events = []
+        let navigationKeys: [(MacNavigation, Int)] = [
+            (.spaceLeft, kVK_LeftArrow), (.spaceRight, kVK_RightArrow),
+            (.missionControl, kVK_UpArrow), (.appWindows, kVK_DownArrow)
+        ]
+        for (action, arrow) in navigationKeys {
+            input.handle(.navigation(action))
+            precondition(events.map(\.type) == [.flagsChanged, .keyDown, .keyUp, .flagsChanged])
+            precondition(events[1].getIntegerValueField(.keyboardEventKeycode) == Int64(arrow))
+            precondition(events[2].getIntegerValueField(.keyboardEventKeycode) == Int64(arrow))
+            precondition(events[1].flags == [.maskControl, .maskNumericPad, .maskSecondaryFn])
+            precondition(events.last?.flags == [])
+            events.removeAll()
+        }
+        input.handle(.dragBegin)
+        input.handle(.navigation(.spaceRight))
+        precondition(events.prefix(3).map(\.type) == [.leftMouseDown, .leftMouseUp, .flagsChanged])
+        events.removeAll()
+        input.handle(.scroll(dx: 0, dy: 0, phase: .began))
+        input.handle(.navigation(.missionControl))
+        precondition(events[1].getIntegerValueField(.scrollWheelEventScrollPhase) == Int64(CGScrollPhase.cancelled.rawValue))
+        precondition(events[2].type == .flagsChanged)
+        events.removeAll()
+        let otherDisplay = MacInput(cursor: { CGPoint(x: -300, y: 20) },
+                                    bounds: { CGRect(x: 0, y: 0, width: 200, height: 100) },
+                                    post: { events.append($0) })
+        otherDisplay.handle(.navigation(.spaceLeft))
+        precondition(events.first?.type == .mouseMoved && events.first?.location == CGPoint(x: 100, y: 50))
+        events.removeAll()
         input.handle(.text("é👩🏿‍💻文\n"))
         precondition(events.count == 8)
         var result = ""
@@ -82,7 +110,7 @@ struct MacInputCheck {
         MacInput(brightness: failed, post: { events.append($0) }).handle(.media(.brightnessUp))
         precondition(events.count == 4)
         checkDesktopCoordinates()
-        print("Verified cursor, drag, clicks, scroll, shortcut chords, Unicode, brightness and media using captured events.")
+        print("Verified cursor, drag, clicks, scroll, shortcut chords, Spaces and window navigation, Unicode, brightness and media using captured events.")
     }
 
     @MainActor private static func checkDesktopCoordinates() {

@@ -24,7 +24,14 @@ struct ConnectionSheet: View {
                         ForEach(DesktopTouchMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
                 } header: { Text("Desktop touch") } footer: {
-                    Text(touchMode == .tablet ? "Swipe to scroll. Hold briefly, then move to drag." : "Drag with one finger. Scroll with two fingers.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(touchMode == .tablet ? "Swipe to scroll. Hold briefly, then move to drag." : "Drag with one finger. Scroll with two fingers.")
+                        if session.supportsNavigation {
+                            Text("On the desktop or trackpad, swipe three fingers sideways to switch Spaces, up for Mission Control, or down for App Exposé.")
+                        } else if session.connected {
+                            Text("Update Mac Companion to use three-finger swipes.")
+                        }
+                    }
                 }
                 if let name = session.savedName {
                     Section("Paired Mac") {
