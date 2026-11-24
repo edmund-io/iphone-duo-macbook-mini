@@ -1,4 +1,4 @@
-# <img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="48" align="middle" alt="Duo Remote app icon"> Duo Remote
+# <img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="48" align="middle" alt="Duo Remote app icon"> iPhone Duo Mini MacBook 
 
 Duo Remote lets you use your Mac from an iPhone Duo. Open it like a laptop, tap a text field on the upper screen, and type on the keyboard below. **Mac Companion** streams the built-in screen or the main docked display, including the cursor, at up to 60 fps over an encrypted connection. Apps run and audio plays on the Mac.
 
