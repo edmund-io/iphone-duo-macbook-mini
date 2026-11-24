@@ -1,6 +1,6 @@
 # iPhone Duo MacBook Remote
 
-<img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="96" alt="Silver folding Duo with a black MacBook keyboard and trackpad">
+<img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="96" alt="Half-open silver Duo with a MacBook keyboard and trackpad on the lower screen">
 
 Open the Duo like a laptop to put your MacBook’s live desktop above the keyboard and trackpad. Tap a Mac text field on the upper screen and type on the lower deck. Turn the Duo like a book to use the entire inner display as a touch desktop. Closing the Duo shows a silver MacBook lid with a glowing Apple logo. The Mac keeps running your apps and playing their sound.
 
