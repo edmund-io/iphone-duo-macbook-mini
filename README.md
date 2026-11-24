@@ -1,6 +1,6 @@
 # iPhone Duo MacBook Remote
 
-<img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="96" alt="Silver folding Duo app icon">
+<img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="96" alt="Silver folding Duo with a black MacBook keyboard and trackpad">
 
 Open the Duo like a laptop to put your MacBook’s live desktop above the keyboard and trackpad. Tap a Mac text field on the upper screen and type on the lower deck. Turn the Duo like a book to use the entire inner display as a touch desktop. Closing the Duo shows a silver MacBook lid with a glowing Apple logo. The Mac keeps running your apps and playing their sound.
 
@@ -44,17 +44,41 @@ Pair on home Wi-Fi first. Sign in to Tailscale on both devices. On the Duo, open
 
 When Duo Remote shows **Mac is locked**, tap **Unlock Mac** and sign in with the Mac account that owns your open desktop. If macOS presents its lock screen a second time, tap its password field, tap **Show keyboard**, enter your password, and press Return. Your usual Duo keyboard and trackpad return when the companion has a fresh frame from the unlocked desktop. Update both apps if the button is missing. The existing pairing works in either update order.
 
-The Duo remembers the account name for this Mac. You enter the password each time. **Forget Mac** clears the saved username and pairing. The built-in client uses the existing encrypted connection to reach Screen Sharing on the Mac’s loopback address. At home or on cellular, the phone only needs access to the companion’s port. Screens by Edovia is a separate, optional app. [Native Screen Sharing client](https://github.com/kitknox/rootshell-vnc/tree/v0.1.51)
+The Duo remembers the account name for this Mac. You enter your password when the Mac is locked. **Forget Mac** clears the saved username and pairing. The built-in client uses the existing encrypted connection to reach Screen Sharing on the Mac’s loopback address. At home or on cellular, the phone only needs access to the companion’s port. Screens by Edovia is a separate, optional app. [Native Screen Sharing client](https://github.com/kitknox/rootshell-vnc/tree/v0.1.51)
+
+### Keep the Mac unlocked when you switch apps
+
+By default, if the Mac was locked when Screen Sharing connected, macOS can restore that lock when the connection closes. To leave the unlocked desktop available after switching apps, folding the Duo, losing the network or tapping **End remote session**, set this preference once on the Mac. It applies to all Screen Sharing clients on that Mac. Manual locking and the Mac’s idle-lock settings still apply. [Screen Sharing session restoration](https://help.edovia.com/en/screens-5/troubleshooting/log-in-twice-mac/)
+
+In Terminal on the Mac, first check the current value for rollback. A “does not exist” result means the key is unset.
+
+```sh
+defaults read /Library/Preferences/com.apple.RemoteManagement RestoreMachineState
+```
+
+Apply the setting with a Mac administrator account. The readback should print `0`.
+
+```sh
+sudo defaults write /Library/Preferences/com.apple.RemoteManagement RestoreMachineState -bool false
+defaults read /Library/Preferences/com.apple.RemoteManagement RestoreMachineState
+```
+
+Start a fresh remote unlock session to test it. If the Mac still relocks immediately, check the readback and repeat before the Mac’s idle-lock timer expires.
+
+On this MacBook the key was originally unset. To roll back to that state, remove just the key. If another Mac had an explicit value, restore its original Boolean value instead.
+
+```sh
+sudo defaults delete /Library/Preferences/com.apple.RemoteManagement RestoreMachineState
+```
 
 <a id="cellular-display-wake-checklist"></a>
 
 ### Check remote unlock on your devices
 
-1. On home Wi-Fi, open a disposable document on the Mac. Confirm you can see it in Duo Remote, then press **Control–Command–Q** on the Mac.
-2. On the Duo, tap **Unlock Mac**. Enter the username and password of the signed-in Mac account. The app remembers the username. The password is used for this connection only. If macOS shows its own lock screen, enter the password there as well.
-3. Once the usual Duo desktop and keyboard return, type into the same document. Keep the session open for five minutes, then type again. Open connection settings and tap **End remote session**. Check whether macOS restores the lock screen. Folding the Duo, leaving the app or disconnecting also closes the auxiliary Screen Sharing session. [macOS session restoration](https://help.edovia.com/en/screens-5/troubleshooting/log-in-twice-mac/)
-4. Turn off Wi-Fi **on the Duo only**, connect through the saved Tailscale address and repeat. Check that you can edit the same document over cellular.
-
+1. Start with the Mac awake and unlocked. Open a test document and connect on home Wi-Fi. Switch to another Duo app and return. You should be able to edit the document when the desktop reappears.
+2. While connected, press **Control–Command–Q** on the Mac. The stream and input should pause and **Mac is locked** should appear. Tap **Unlock Mac**, sign in and type into the same document.
+3. With the preference set to `false`, switch to another Duo app for at least a minute, within the Mac’s idle-lock interval. Return and type again. Repeat from step 2 to test folding and reopening the Duo. Repeat once more for **End remote session → Reconnect**. Each time, the still-unlocked desktop should resume without a password prompt.
+4. Turn off Wi-Fi **on the Duo only** and connect through the Mac’s saved Tailscale address. Repeat step 2, interrupt the phone’s cellular connection briefly, restore it, reconnect and edit the same document.
 
 ## Controls
 
@@ -111,7 +135,9 @@ The checks exercise keyboard timing, Tablet and Pointer gestures, zoomed coordin
 
 ### In-app unlock — November 24, 2026
 
-On the physical Duo and MacBook, the owner unlocked the Mac and used Duo Remote’s usual deck to edit the same open TextEdit document on home Wi-Fi and over cellular through Tailscale. The file contained both edits from each route. On Wi-Fi the owner reported completing the five-minute edit and seeing the Mac relock after **End remote session**. On cellular the connection briefly dropped during the hold. A fresh sign-in from a confirmed locked state restored editing in the same file. The owner observed relocking on End there as well. An uninterrupted five-minute cellular hold remains unverified.
+With `RestoreMachineState` set to `false` on the MacBook running macOS 26.6.2, switching away from an already-unlocked desktop left it unlocked. Pressing **Control–Command–Q** while connected paused the desktop and showed **Unlock Mac** on the Duo. After signing in, the owner saved a TextEdit edit. The Duo then spent 71 seconds in Settings. The Mac stayed unlocked throughout, and the owner edited the same document on return. Folding and reopening the Duo and using **End remote session → Reconnect** each allowed another saved edit without a second Mac sign-in. On cellular through Tailscale, the owner also reported reconnecting after an Airplane Mode interruption without a password prompt. The cellular edit was saved in that same document.
+
+The original checks used the Mac’s default Screen Sharing restoration behavior. On the physical Duo and MacBook, the owner unlocked the Mac and used Duo Remote’s usual deck to edit the same open TextEdit document on home Wi-Fi and over cellular through Tailscale. The file contained both edits from each route. On Wi-Fi the owner reported completing the five-minute edit and seeing the Mac relock after **End remote session**. On cellular the connection briefly dropped during the hold. A fresh sign-in from a confirmed locked state restored editing in the same file. The owner observed relocking on End there as well. An uninterrupted five-minute cellular hold remains unverified.
 
 The encrypted loopback checks exercise a refused Screen Sharing service, ordered traffic in both directions, bounded buffering, cancellation and disconnection. In a Duo simulator, an older companion kept the saved pairing and showed the existing lock message. A compatible locked companion offered **Unlock Mac**. Cancelling the form opened no Screen Sharing connection. A disabled service showed the Mac setup instructions. A test service offering only a legacy sign-in method was rejected before credentials were sent. A simulated wrong-password result returned the form to a retryable state. With a simulated successful login and a fresh H.264 frame, tapping the desktop delivered input. Ending the session disconnected both channels and left reconnection to the user. Folding closed the sign-in connection.
 
