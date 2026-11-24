@@ -9,6 +9,7 @@ import Network
 struct SessionCheck {
     static func main() async throws {
         try checkWakeCompatibility()
+        try await checkUnlockPipes()
         try checkDisplayAvailability()
         try checkFrameReservations()
         try await checkDroppedFrameWakeup()
@@ -194,7 +195,8 @@ struct SessionCheck {
         guard try decoder.decode(ControlMessage.self, from: wakeOnly) == .welcome(mac: "Wake Mac", directTouch: true, wakeDisplay: true) else {
             throw DesktopVideoError("A pre-navigation companion incorrectly advertised navigation.")
         }
-        let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true, navigation: true))
+        let newWelcome = try encoder.encode(ControlMessage.welcome(mac: "New Mac", directTouch: true, wakeDisplay: true, navigation: true,
+                                                                  consoleUnlock: true))
         guard try decoder.decode(LegacyMessage.self, from: newWelcome) == .welcome(mac: "New Mac", directTouch: true) else {
             throw DesktopVideoError("Legacy client cannot read the new welcome.")
         }
@@ -319,7 +321,7 @@ struct SessionCheck {
               window.reserve(stream: stream, newPixels: false) == nil else { throw DesktopVideoError("Stream restart credit leaked.") }
     }
 
-    private static func wait(_ step: String, until ready: () -> Bool) async throws {
+    static func wait(_ step: String, until ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(6)
         while !ready() {
             guard ContinuousClock.now < deadline else { throw DesktopVideoError("Timed out at \(step).") }

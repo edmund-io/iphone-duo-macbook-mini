@@ -19,6 +19,7 @@ final class CompanionModel: NSObject, ObservableObject {
     private let transport = HostTransport()
     private let input = MacInput()
     private var capture: DesktopCapture?
+    private var unlockRelay: ConsoleUnlockRelay?
     private var key: Data?
     private var wantsVideo = false
     private var lastHostNotice: ControlMessage?
@@ -56,6 +57,10 @@ final class CompanionModel: NSObject, ObservableObject {
         watching = true
         transport.onMessage = { [weak self] in self?.receive($0) }
         transport.onDisconnect = { [weak self] in self?.endSession() }
+        transport.onUnlockRequest = { [weak self] pipe in
+            guard let self else { pipe.close(); return }
+            self.startUnlock(pipe)
+        }
         transport.onError = { [weak self] error in
             self?.listening = false
             self?.problem = "Could not listen for the Duo. \(error)"
@@ -211,6 +216,7 @@ final class CompanionModel: NSObject, ObservableObject {
         let old = availability
         if next != old {
             availability = next
+            if !old.locked && next.locked { unlockRelay?.stop() }
             if !next.canListen {
                 if listening || peer != nil { stopListener() }
             } else {
@@ -260,6 +266,7 @@ final class CompanionModel: NSObject, ObservableObject {
     }
 
     private func endSession() {
+        unlockRelay?.stop()
         peer = nil
         lastHostNotice = nil
         lastWakeStatus = nil
@@ -290,7 +297,8 @@ final class CompanionModel: NSObject, ObservableObject {
             let name = String(device.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
             peer = name.isEmpty ? "iPhone Duo" : name
             problem = nil
-            transport.send(.welcome(mac: Self.computerName, directTouch: true, wakeDisplay: true, navigation: true))
+            transport.send(.welcome(mac: Self.computerName, directTouch: true, wakeDisplay: true, navigation: true,
+                                    consoleUnlock: true))
         case .wakeDisplay:
             requestDisplayWake()
         case let .setViewing(viewing):
@@ -309,6 +317,7 @@ final class CompanionModel: NSObject, ObservableObject {
                 startCaptureIfNeeded()
             } else {
                 wantsVideo = false
+                unlockRelay?.stop()
                 pauseVideo()
             }
         case let .input(action):
@@ -323,6 +332,22 @@ final class CompanionModel: NSObject, ObservableObject {
             input.handle(action)
         default: break
         }
+    }
+
+    private func startUnlock(_ pipe: UnlockPipe) {
+        updateConsole()
+        guard peer != nil, sharingEnabled, listening, wantsVideo,
+              availability.canListen, availability.locked else {
+            pipe.close(.notLocked)
+            return
+        }
+        guard unlockRelay == nil else { pipe.close(.busy); return }
+        let relay = ConsoleUnlockRelay(pipe: pipe)
+        unlockRelay = relay
+        relay.onStop = { [weak self, weak relay] in
+            if self?.unlockRelay === relay { self?.unlockRelay = nil }
+        }
+        relay.start()
     }
 
     private func requestDisplayWake() {

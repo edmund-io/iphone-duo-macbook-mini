@@ -5,13 +5,16 @@ import Network
 /// big-endian body length. Video stays binary; only small controls use JSON.
 @MainActor
 final class PeerChannel {
-    private enum Kind: UInt8 { case control = 1, video, acknowledgement }
+    private enum Kind: UInt8 { case control = 1, video, acknowledgement, unlockBytes, unlockCredit }
     var onReady: (() -> Void)?
     var onWaiting: ((String) -> Void)?
     var onControl: ((ControlMessage) -> Void)?
     var onFrame: ((UInt32, Data) -> Void)?
     var onAcknowledgement: ((UInt32) -> Void)?
     var onClose: ((String?) -> Void)?
+    var onUnlockRequest: ((UnlockPipe) -> Void)?
+    private var unlockPipe: UnlockPipe?
+    private var nextUnlockID: UInt32 = 0
 
     private let connection: NWConnection
     private let encoder = JSONEncoder()
@@ -67,6 +70,9 @@ final class PeerChannel {
     func close(_ reason: String? = nil) {
         guard !closed else { return }
         closed = true
+        let pipe = unlockPipe
+        unlockPipe = nil
+        pipe?.terminate(.disconnected, notify: true)
         timer?.cancel()
         timer = nil
         connection.stateUpdateHandler = nil
@@ -91,6 +97,65 @@ final class PeerChannel {
 
     func acknowledge(_ sequence: UInt32) {
         send(.acknowledgement, payload: Self.bytes(sequence))
+    }
+
+    func openUnlockPipe() async throws -> UnlockPipe {
+        guard ready, !closed else { throw UnlockPipeError.disconnected }
+        guard unlockPipe == nil else { throw UnlockPipeError.busy }
+        nextUnlockID &+= 1
+        let pipe = UnlockPipe(id: nextUnlockID, channel: self)
+        unlockPipe = pipe
+        send(.openUnlock(id: pipe.id))
+        let deadline = Task { @MainActor [weak pipe] in
+            try await Task.sleep(for: .seconds(12))
+            pipe?.close(.timedOut)
+        }
+        defer { deadline.cancel() }
+        do {
+            try await pipe.waitForOpen()
+            try Task.checkCancellation()
+            return pipe
+        } catch {
+            pipe.close()
+            throw error
+        }
+    }
+
+    func finishUnlockPipe(_ pipe: UnlockPipe, reason: UnlockPipeError) {
+        guard unlockPipe === pipe else { return }
+        unlockPipe = nil
+        send(.unlockClosed(id: pipe.id, reason: reason))
+    }
+
+    func sendUnlockBytes(id: UInt32, data: Data) {
+        guard unlockPipe?.id == id else { return }
+        send(.unlockBytes, payload: Self.bytes(id) + data)
+    }
+
+    func grantUnlockCredit(id: UInt32, bytes: Int) {
+        guard unlockPipe?.id == id else { return }
+        send(.unlockCredit, payload: Self.bytes(id) + Self.bytes(UInt32(bytes)))
+    }
+
+    private func handle(_ message: ControlMessage) {
+        switch message {
+        case .openUnlock(let id):
+            guard let onUnlockRequest else { close("Unexpected Screen Sharing request."); return }
+            guard unlockPipe == nil else { send(.unlockClosed(id: id, reason: .busy)); return }
+            let pipe = UnlockPipe(id: id, channel: self)
+            unlockPipe = pipe
+            onUnlockRequest(pipe)
+        case .unlockOpened(let id):
+            if onUnlockRequest == nil, unlockPipe?.id == id { unlockPipe?.opened() }
+        case .unlockClosed(let id, let reason):
+            if let pipe = unlockPipe, pipe.id == id {
+                unlockPipe = nil
+                pipe.terminate(reason, notify: true)
+            }
+        case .ping: send(.pong)
+        case .pong: break
+        default: onControl?(message)
+        }
     }
 
     private static func bytes(_ number: UInt32) -> Data {
@@ -149,6 +214,8 @@ final class PeerChannel {
             case .video: valid = self.onFrame != nil && (5...Self.maxVideoBytes).contains(count)
             case .acknowledgement: valid = self.onAcknowledgement != nil && count == 4
             case .control: valid = (1...65_536).contains(count)
+            case .unlockBytes: valid = (5...(UnlockPipe.chunkSize + 4)).contains(count)
+            case .unlockCredit: valid = count == 8
             }
             guard valid else { self.close("Invalid packet for this session."); return }
             self.read(count) { [weak self] body in
@@ -156,13 +223,18 @@ final class PeerChannel {
                 switch kind {
                 case .video: self.onFrame?(Self.integer(body.prefix(4)), Data(body.dropFirst(4)))
                 case .acknowledgement: self.onAcknowledgement?(Self.integer(body))
+                case .unlockBytes, .unlockCredit:
+                    // Bytes queued before a cancellation can arrive during the next attempt.
+                    if let pipe = self.unlockPipe, pipe.id == Self.integer(body.prefix(4)) {
+                        if kind == .unlockBytes { pipe.receive(Data(body.dropFirst(4))) }
+                        else { pipe.credit(Int(Self.integer(body.suffix(4)))) }
+                    }
                 case .control:
                     guard let msg = try? self.decoder.decode(ControlMessage.self, from: body) else {
                         self.close("Incompatible protocol message.")
                         return
                     }
-                    if msg == .ping { self.send(.pong) }
-                    else if msg != .pong { self.onControl?(msg) }
+                    self.handle(msg)
                 }
                 self.receiveHeader()
             }

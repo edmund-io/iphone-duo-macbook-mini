@@ -69,7 +69,8 @@ enum DesktopNoticeReason: String, Codable, CaseIterable {
 
 enum ControlMessage: Codable, Equatable {
     case hello(device: String)
-    case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil, navigation: Bool? = nil)
+    case welcome(mac: String, directTouch: Bool? = nil, wakeDisplay: Bool? = nil, navigation: Bool? = nil, consoleUnlock: Bool? = nil)
+    case openUnlock(id: UInt32), unlockOpened(id: UInt32), unlockClosed(id: UInt32, reason: UnlockPipeError)
     case wakeDisplay
     case wakeStatus(state: RemoteWakeState)
     case setViewing(Bool)
@@ -78,4 +79,20 @@ enum ControlMessage: Codable, Equatable {
     case streamPaused
     case requestKeyframe
     case ping, pong
+}
+
+enum UnlockPipeError: String, Codable, LocalizedError {
+    case serviceUnavailable, serviceClosed, notLocked, busy, ended, disconnected, timedOut, invalidStream
+
+    var errorDescription: String? {
+        switch self {
+        case .serviceUnavailable: "On your Mac, open System Settings → General → Sharing, turn on Screen Sharing, and allow your Mac account."
+        case .notLocked: "Unlock is available while your signed-in Mac is awake and locked."
+        case .busy: "Another unlock attempt is in progress."
+        case .ended, .serviceClosed: "The Screen Sharing session ended."
+        case .disconnected: "The connection to your Mac closed."
+        case .timedOut: "Timed out connecting to Screen Sharing on the Mac."
+        case .invalidStream: "The Screen Sharing connection could not continue."
+        }
+    }
 }

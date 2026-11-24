@@ -36,6 +36,12 @@ struct ConnectionSheet: View {
                 if let name = session.savedName {
                     Section("Paired Mac") {
                         LabeledContent(name, value: session.connected ? "Connected" : "Saved")
+                        if session.connected {
+                            Button("End remote session") {
+                                session.endRemoteSession()
+                                dismiss()
+                            }
+                        }
                         Button("Reconnect", action: session.reconnect)
                         Button("Forget Mac", role: .destructive) {
                             session.forget()

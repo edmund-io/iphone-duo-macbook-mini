@@ -95,6 +95,7 @@ final class HostTransport {
     var onMessage: ((ControlMessage) -> Void)?
     var onDisconnect: (() -> Void)?
     var onError: ((String) -> Void)?
+    var onUnlockRequest: ((UnlockPipe) -> Void)?
     let video = VideoFrameWindow()
     var onVideoOpportunity: (() -> Void)?
 
@@ -138,6 +139,7 @@ final class HostTransport {
                       !device.isEmpty, device.utf8.count <= 256 else { channel.close(); return }
                 self.candidates.removeValue(forKey: id)
                 self.peer = channel
+                channel.onUnlockRequest = self.onUnlockRequest
             } else {
                 switch message {
                 case .input, .setViewing, .wakeDisplay: break

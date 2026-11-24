@@ -1,5 +1,7 @@
 # iPhone Duo MacBook Remote
 
+<img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="96" alt="Silver folding Duo app icon">
+
 Open the Duo like a laptop to put your MacBook’s live desktop above the keyboard and trackpad. Tap a Mac text field on the upper screen and type on the lower deck. Turn the Duo like a book to use the entire inner display as a touch desktop. Closing the Duo shows a silver MacBook lid with a glowing Apple logo. The Mac keeps running your apps and playing their sound.
 
 The project contains two native Swift apps. **Duo Remote** runs on the phone. **Mac Companion** lives in the Mac menu bar and captures the built-in display when active, or the main display when docked with the lid closed. The stream includes the Mac cursor. The apps use a private pairing key, an encrypted connection, and hardware-encoded H.264. At home they connect over Wi-Fi. Away, they can use your own Tailscale network.
@@ -30,25 +32,29 @@ To keep the Mac companion running after quitting Xcode, copy the signed Mac app 
 
 ## Connect away from home
 
-Pair on home Wi-Fi first. Sign in to Tailscale on both devices. On the Duo, open **Connect to Mac → Address**, enter the Mac’s Tailscale IP or full MagicDNS name, and tap **Connect** with the saved pairing key. If your tailnet restricts access, allow TCP `49732` from the Duo to Mac Companion and TCP `5900` to macOS Screen Sharing for unlock. Use those services over the private network. [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart) · [Apple’s Screen Sharing port](https://support.apple.com/guide/mac-help/change-screen-sharing-connection-settings-mac-mchl67d5398b/mac)
+Pair on home Wi-Fi first. Sign in to Tailscale on both devices. On the Duo, open **Connect to Mac → Address**, enter the Mac’s Tailscale IP or full MagicDNS name, then tap **Connect** using the saved pairing. Duo Remote uses TCP `49732` for video, input and in-app unlock. Allow that port from your Duo to the companion if your tailnet restricts access. [Tailscale quickstart](https://tailscale.com/docs/how-to/quickstart)
 
 ### Leave a Wi-Fi MacBook ready for cellular access
 
-1. Leave the MacBook signed in, plugged in and connected to home Wi-Fi, with Tailscale running and Mac Companion sharing. For closed-lid use, connect a supported external display, keyboard and mouse or trackpad. Check that Duo Remote shows that desktop with the lid closed. [Apple’s closed-display guidance](https://support.apple.com/en-us/102501)
-2. In **System Settings → Battery → Options**, enable **Prevent automatic sleeping on power adapter when the display is off**. Keep your usual display and lock timers. **Wake display** works while the Mac is awake. Choosing **Sleep** from the Apple menu makes the Mac unreachable until it wakes. [Mac sleep settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac)
-3. To unlock from away, enable **System Settings → General → Sharing → Screen Sharing** on the Mac. Open its info button, choose **Allow access for → Only these users**, and add the Mac account that runs the companion. [Apple’s Screen Sharing setup](https://support.apple.com/en-au/guide/mac-help/mh11848/mac)
-4. In **Screens** on the Duo, save a connection to the same Tailscale address. Select **Standard** screen sharing and **Mac User** authentication. Use the username and password of the account already signed in on the Mac. The Duo Remote pairing key is only for the companion. [Screens over Tailscale](https://help.edovia.com/en/screens-5/connecting-anywhere/tailscale) · [Mac User authentication](https://help.edovia.com/en/screens-5/getting-started/authentication) · [Standard screen sharing](https://help.edovia.com/en/screens-5/troubleshooting/high-performance-black-display)
+1. Leave the MacBook signed in, plugged in and connected to home Wi-Fi, with Tailscale running and Mac Companion sharing. For closed-lid use, connect a supported external display, keyboard and mouse or trackpad. Confirm that Duo Remote shows the desktop with the lid closed. [Apple’s closed-display guidance](https://support.apple.com/en-us/102501)
+2. In **System Settings → Battery → Options**, enable **Prevent automatic sleeping on power adapter when the display is off**. Keep your usual display and lock timers. **Wake display** wakes a monitor attached to an awake Mac. Choosing **Sleep** from the Apple menu makes this Wi-Fi MacBook unreachable from cellular until the computer wakes. [Mac sleep settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac)
+3. For remote unlock, turn on **System Settings → General → Sharing → Screen Sharing**. Open its info button, choose **Only these users**, and allow the account already signed in on the Mac. [Apple’s Screen Sharing setup](https://support.apple.com/en-au/guide/mac-help/mh11848/mac)
+
+### Unlock an awake Mac
+
+When Duo Remote shows **Mac is locked**, tap **Unlock Mac** and sign in with the Mac account that owns your open desktop. If macOS presents its lock screen a second time, tap its password field, tap **Show keyboard**, enter your password, and press Return. Your usual Duo keyboard and trackpad return when the companion has a fresh frame from the unlocked desktop. Update both apps if the button is missing. The existing pairing works in either update order.
+
+The Duo remembers the account name for this Mac. You enter the password each time. **Forget Mac** clears the saved username and pairing. The built-in client uses the existing encrypted connection to reach Screen Sharing on the Mac’s loopback address. At home or on cellular, the phone only needs access to the companion’s port. Screens by Edovia is a separate, optional app. [Native Screen Sharing client](https://github.com/kitknox/rootshell-vnc/tree/v0.1.51)
 
 <a id="cellular-display-wake-checklist"></a>
 
-### Test remote unlock over cellular
+### Check remote unlock on your devices
 
-1. While beside the MacBook, turn off Wi-Fi **on the Duo only**. Open a document on the Mac and confirm Duo Remote shows it over cellular.
-2. On the Mac, press **Control–Command–Q** to lock the screen, then leave its keyboard and mouse alone. Duo Remote should pause the stream and show **Mac is locked**.
-3. Open **Screens** on the Duo and connect to the saved Mac. If the macOS lock screen appears, enter your Mac password there. Confirm you can see the same document.
-4. Leave the Screens session connected and switch back to Duo Remote. Wait for the desktop to resume, then scroll or type in the document. A live desktop that responds over cellular is the pass condition.
+1. On home Wi-Fi, open a disposable document on the Mac. Confirm you can see it in Duo Remote, then press **Control–Command–Q** on the Mac.
+2. On the Duo, tap **Unlock Mac**. Enter the username and password of the signed-in Mac account. The app remembers the username. The password is used for this connection only. If macOS shows its own lock screen, enter the password there as well.
+3. Once the usual Duo desktop and keyboard return, type into the same document. Keep the session open for five minutes, then type again. Open connection settings and tap **End remote session**. Check whether macOS restores the lock screen. Folding the Duo, leaving the app or disconnecting also closes the auxiliary Screen Sharing session. [macOS session restoration](https://help.edovia.com/en/screens-5/troubleshooting/log-in-twice-mac/)
+4. Turn off Wi-Fi **on the Duo only**, connect through the saved Tailscale address and repeat. Check that you can edit the same document over cellular.
 
-macOS can restore the original lock screen when the Screens connection ends. If Duo Remote reports a lock again, reopen Screens and check whether it still has the connection. You can continue working in Screens if switching apps repeatedly relocks the Mac. [Screens’ explanation of session restoration](https://help.edovia.com/en/screens-5/troubleshooting/log-in-twice-mac/)
 
 ## Controls
 
@@ -103,6 +109,12 @@ xcodebuild -project DuoRemote.xcodeproj -scheme 'Duo Remote' -destination 'platf
 
 The checks exercise keyboard timing, Tablet and Pointer gestures, zoomed coordinates, Mac input, hardware H.264 and the encrypted session under backpressure. Wake checks cover older app versions, rejection before pairing, ordered wake replies, and capture and input gating for display sleep, system sleep and lock. They use synthetic video and an isolated pairing key. The input test inspects generated events without sending keystrokes or changing the test Mac’s brightness or volume.
 
+### In-app unlock — November 24, 2026
+
+On the physical Duo and MacBook, the owner unlocked the Mac and used Duo Remote’s usual deck to edit the same open TextEdit document on home Wi-Fi and over cellular through Tailscale. The file contained both edits from each route. On Wi-Fi the owner reported completing the five-minute edit and seeing the Mac relock after **End remote session**. On cellular the connection briefly dropped during the hold. A fresh sign-in from a confirmed locked state restored editing in the same file. The owner observed relocking on End there as well. An uninterrupted five-minute cellular hold remains unverified.
+
+The encrypted loopback checks exercise a refused Screen Sharing service, ordered traffic in both directions, bounded buffering, cancellation and disconnection. In a Duo simulator, an older companion kept the saved pairing and showed the existing lock message. A compatible locked companion offered **Unlock Mac**. Cancelling the form opened no Screen Sharing connection. A disabled service showed the Mac setup instructions. A test service offering only a legacy sign-in method was rejected before credentials were sent. A simulated wrong-password result returned the form to a retryable state. With a simulated successful login and a fresh H.264 frame, tapping the desktop delivered input. Ending the session disconnected both channels and left reconnection to the user. Folding closed the sign-in connection.
+
 ### Three-finger navigation — November 23, 2026
 
 On the physical Duo and paired MacBook, a three-finger swipe up on the live desktop opened Mission Control. A sideways three-finger swipe on the lower trackpad switched Spaces. Automated checks covered all four directions, staggered contacts, cancellation, and delivery over the encrypted connection. The Mac input tests checked the generated Control–arrow events. App Exposé was verified at the event level.
@@ -115,7 +127,7 @@ An isolated companion test simulated display sleep, wake, lock and unlock to ver
 
 In a Duo simulator with a test Mac, connecting to a locked session showed **Mac is locked**. After switching to another app, the fixture simulated an unlock and dropped the connection. Returning to Duo Remote automatically reconnected with the saved key, showed a fresh desktop frame and delivered a click. A separate display-sleep check showed **Wake display** only while the display was asleep.
 
-On the physical Wi-Fi MacBook, manually putting the computer to sleep on AC made it unreachable from cellular. Waking just the display and completing the Screens-to-Duo Remote unlock test over cellular still need a hardware check.
+On the physical Wi-Fi MacBook, manually putting the computer to sleep on AC made it unreachable from cellular. Waking just the display was left for a separate hardware check.
 
 ### Touch and fold update
 

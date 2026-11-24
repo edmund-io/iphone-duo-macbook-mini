@@ -125,6 +125,13 @@ struct LaptopView: View {
             }
         }
         .sheet(isPresented: $showConnection) { ConnectionSheet(session: session) }
+        .fullScreenCover(isPresented: Binding(
+            get: { session.showingUnlock },
+            set: { if !$0 && session.showingUnlock { session.closeUnlock() } }
+        )) {
+            ConsoleUnlockSignIn(client: session.unlockClient, rememberedUsername: session.rememberedUsername,
+                                onSignIn: session.signIn, onCancel: session.closeUnlock)
+        }
     }
 
     private func releaseTouches() {
@@ -153,6 +160,10 @@ struct LaptopView: View {
                         .lineLimit(3).frame(maxWidth: 380)
                     if session.canRequestDisplayWake {
                         Button("Wake display", action: session.wakeDisplay)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    if session.canUnlock {
+                        Button("Unlock Mac", action: session.presentUnlock)
                             .buttonStyle(.borderedProminent)
                     }
                     Button(session.connected ? "Connection details" : "Choose Mac") { showConnection = true }
