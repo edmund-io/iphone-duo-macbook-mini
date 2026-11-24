@@ -10,11 +10,11 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		00000000000000000000000B /* DuoRemote.app */ = {
+		00000000000000000000000B /* iPhone Duo MacBook Mini.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
 			includeInIndex = 0;
-			path = DuoRemote.app;
+			path = "iPhone Duo MacBook Mini.app";
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 		000000000000000000000015 /* MacCompanion.app */ = {
@@ -58,7 +58,7 @@
 		000000000000000000000002 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				00000000000000000000000B /* DuoRemote.app */,
+				00000000000000000000000B /* iPhone Duo MacBook Mini.app */,
 				000000000000000000000015 /* MacCompanion.app */,
 			);
 			name = Products;
@@ -112,9 +112,9 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXNativeTarget section */
-		00000000000000000000000A /* DuoRemote */ = {
+		00000000000000000000000A /* iPhone Duo MacBook Mini */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 00000000000000000000000F /* Build configuration list for DuoRemote */;
+			buildConfigurationList = 00000000000000000000000F /* Build configuration list for iPhone Duo MacBook Mini */;
 			buildPhases = (
 				00000000000000000000000C /* Sources */,
 				00000000000000000000000D /* Frameworks */,
@@ -126,10 +126,10 @@
 				000000000000000000000003 /* Phone */,
 				000000000000000000000005 /* Shared */,
 			);
-			name = DuoRemote;
+			name = "iPhone Duo MacBook Mini";
 			packageProductDependencies = (000000000000000000000024 /* rootshellVNC */);
-			productName = DuoRemote;
-			productReference = 00000000000000000000000B /* DuoRemote.app */;
+			productName = "iPhone Duo MacBook Mini";
+			productReference = 00000000000000000000000B /* iPhone Duo MacBook Mini.app */;
 			productType = "com.apple.product-type.application";
 		};
 		000000000000000000000014 /* MacCompanion */ = {
@@ -176,7 +176,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				00000000000000000000000A /* DuoRemote */,
+				00000000000000000000000A /* iPhone Duo MacBook Mini */,
 				000000000000000000000014 /* MacCompanion */,
 			);
 		};
@@ -213,7 +213,7 @@
 				DEVELOPMENT_TEAM = VHBYLKMAU6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/LocalNetwork.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Duo Remote";
+				INFOPLIST_KEY_CFBundleDisplayName = "iPhone Duo MacBook Mini";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -222,6 +222,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 27.1;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = io.edmund.duomac.remote;
+				PRODUCT_MODULE_NAME = DuoRemote; /* UIKit restores saved scenes by their module-qualified delegate class. */
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -278,7 +279,7 @@
 				DEVELOPMENT_TEAM = VHBYLKMAU6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/LocalNetwork.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Duo Remote";
+				INFOPLIST_KEY_CFBundleDisplayName = "iPhone Duo MacBook Mini";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -287,6 +288,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 27.1;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = io.edmund.duomac.remote;
+				PRODUCT_MODULE_NAME = DuoRemote; /* UIKit restores saved scenes by their module-qualified delegate class. */
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -320,7 +322,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		00000000000000000000000F /* Build configuration list for DuoRemote */ = {
+		00000000000000000000000F /* Build configuration list for iPhone Duo MacBook Mini */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				000000000000000000000010 /* Debug */,

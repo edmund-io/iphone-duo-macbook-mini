@@ -35,7 +35,7 @@ struct DisplayWake {
     private var assertion = IOPMAssertionID(kIOPMNullAssertionID)
 
     mutating func request() -> Bool {
-        IOPMAssertionDeclareUserActivity("Duo Remote display wake" as CFString,
+        IOPMAssertionDeclareUserActivity("iPhone Duo MacBook Mini display wake" as CFString,
                                          kIOPMUserActiveRemote, &assertion) == kIOReturnSuccess
     }
 

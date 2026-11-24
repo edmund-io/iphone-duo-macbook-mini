@@ -79,7 +79,7 @@ final class DesktopCapture {
 }
 
 final class DesktopStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
-    let queue = DispatchQueue(label: "DuoRemote.desktop-capture", qos: .userInteractive)
+    let queue = DispatchQueue(label: "iPhoneDuoMacBookMini.desktop-capture", qos: .userInteractive)
     private let window: VideoFrameWindow
     private let streamID: UInt64
     private let onPacket: (Result<(VideoFrameWindow.Reservation, Data?), Error>) -> Void

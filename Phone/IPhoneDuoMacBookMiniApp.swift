@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 @main
-final class DuoRemoteApp: UIResponder, UIApplicationDelegate {
+final class IPhoneDuoMacBookMiniApp: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         NotificationCenter.default.addObserver(self, selector: #selector(adoptRestoredScene(_:)),
                                                name: UIScene.willEnterForegroundNotification, object: nil)

@@ -1,6 +1,6 @@
-# <img src="Phone/Assets.xcassets/AppIcon.appiconset/duo-remote.png" width="48" align="middle" alt="Duo Remote app icon"> iPhone Duo Mini MacBook 
+# <img src="Phone/Assets.xcassets/AppIcon.appiconset/iphone-duo-macbook-mini.png" width="48" align="middle" alt="iPhone Duo MacBook Mini app icon"> iPhone Duo MacBook Mini
 
-Duo Remote lets you use your Mac from an iPhone Duo. Open it like a laptop, tap a text field on the upper screen, and type on the keyboard below. **Mac Companion** streams the built-in screen or the main docked display, including the cursor, at up to 60 fps over an encrypted connection. Apps run and audio plays on the Mac.
+iPhone Duo MacBook Mini lets you use your Mac from an iPhone Duo. Open it like a laptop, tap a text field on the upper screen, and type on the keyboard below. **Mac Companion** streams the built-in screen or the main docked display, including the cursor, at up to 60 fps over an encrypted connection. Apps run and audio plays on the Mac.
 
 [Install and pair](#installation) · [Usage guide](#usage-guide) · [Troubleshooting](#troubleshooting)
 
@@ -27,23 +27,23 @@ Duo Remote lets you use your Mac from an iPhone Duo. Open it like a laptop, tap 
   <a href="Docs/guide/unlock.jpg"><img src="Docs/guide/unlock.jpg" width="405" alt="An Unlock Mac button on the upper screen of the Duo, above the replica keyboard"></a>
 </p>
 
-The screenshots show Duo Remote running in the iPhone Duo simulator with a sample Mac desktop. Select an image for a closer look.
+The screenshots show iPhone Duo MacBook Mini running in the iPhone Duo simulator with a sample Mac desktop. Select an image for a closer look.
 
 ## Installation
 
 You’ll need an Apple silicon MacBook running macOS 26 or later, an iPhone Duo running iOS 27.1 or later, Xcode 27.2, and an Apple Account. This repository is private, so use a GitHub account with access.
 
-1. On the Mac, choose **Code → Download ZIP** on GitHub, unzip it, and open `DuoRemote.xcodeproj`. You can also clone it in Terminal.
+1. On the Mac, choose **Code → Download ZIP** on GitHub, unzip it, and open `iPhone Duo MacBook Mini.xcodeproj`. You can also clone it in Terminal.
 
    ```sh
-   git clone https://github.com/edmund-io/iphone-duo-macbook-emulator.git
-   cd iphone-duo-macbook-emulator
-   open DuoRemote.xcodeproj
+   git clone https://github.com/edmund-io/iphone-duo-macbook-mini.git
+   cd iphone-duo-macbook-mini
+   open "iPhone Duo MacBook Mini.xcodeproj"
    ```
 
-2. **Sign both apps.** Sign in under **Xcode → Settings → Apple Accounts**. Select the project, then open **Signing & Capabilities** for each target (`DuoRemote` and `MacCompanion`). Select your team and give each target a unique bundle identifier. A free Personal Team works. Rebuild the phone app every seven days to renew its profile. [Personal signing](https://developer.apple.com/help/account/basics/about-your-developer-account/)
+2. **Sign both apps.** Sign in under **Xcode → Settings → Apple Accounts**. Select the project, then open **Signing & Capabilities** for each target (`iPhone Duo MacBook Mini` and `MacCompanion`). Select your team and give each target a unique bundle identifier. A free Personal Team works. Rebuild the phone app every seven days to renew its profile. [Personal signing](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 3. **Install Mac Companion.** Select the **Mac Companion** scheme and **My Mac**, then choose **Product → Build**. Under **Products**, right-click **MacCompanion.app → Show in Finder**. Copy it to **Applications**, launch that copy, and click its laptop icon in the menu bar. Grant **Screen Recording** for video and **Accessibility** for input. Quit and reopen if prompted.
-4. **Install Duo Remote.** Connect the unlocked Duo by USB and trust the Mac if prompted. In Xcode, select the **Duo Remote** scheme, choose the Duo, and press **Run**. If prompted, enable **Settings → Privacy & Security → Developer Mode** on the Duo, restart, confirm, and run again. [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+4. **Install iPhone Duo MacBook Mini.** Connect the unlocked Duo by USB and trust the Mac if prompted. In Xcode, select the **iPhone Duo MacBook Mini** scheme, choose the Duo, and press **Run**. If prompted, enable **Settings → Privacy & Security → Developer Mode** on the Duo, restart, confirm, and run again. [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
 5. **Pair on Wi-Fi.** Put both devices on the same Wi-Fi and allow **Local Network** when prompted. Click **Show pairing key** in the Mac menu. On the unfolded Duo, tap **Choose Mac → Nearby**, select your Mac, enter the key, and tap **Connect**. The Duo remembers the pairing.
 
 To start the companion after each sign-in, add the Applications copy under **System Settings → General → Login Items & Extensions → Open at Login**.
@@ -83,7 +83,7 @@ Direct touch starts in **Tablet** mode. Choose **Pointer** in connection setting
 
 ### Unlock an awake Mac
 
-On the Mac, enable **System Settings → General → Sharing → Screen Sharing**. Open its info button, choose **Only these users**, and allow the account that owns your open desktop. When Duo Remote shows **Mac is locked**, tap **Unlock Mac** and enter that account’s name and password. Only the account name is saved. If macOS asks again, tap its password field, tap **Show keyboard**, enter the password, and press Return. Your usual Duo controls return when the desktop unlocks. [Apple’s Screen Sharing guide](https://support.apple.com/guide/mac-help/mh11848/mac)
+On the Mac, enable **System Settings → General → Sharing → Screen Sharing**. Open its info button, choose **Only these users**, and allow the account that owns your open desktop. When iPhone Duo MacBook Mini shows **Mac is locked**, tap **Unlock Mac** and enter that account’s name and password. Only the account name is saved. If macOS asks again, tap its password field, tap **Show keyboard**, enter the password, and press Return. Your usual Duo controls return when the desktop unlocks. [Apple’s Screen Sharing guide](https://support.apple.com/guide/mac-help/mh11848/mac)
 
 ## Troubleshooting
 
