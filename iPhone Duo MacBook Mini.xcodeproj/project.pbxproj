@@ -169,7 +169,11 @@
 				Base,
 			);
 			mainGroup = 000000000000000000000001 /* Root */;
-			packageReferences = (000000000000000000000023 /* rootshell-vnc */);
+			packageReferences = (
+				000000000000000000000023 /* rootshell-vnc */,
+				000000000000000000000026 /* swift-nio */,
+				000000000000000000000027 /* swift-nio-ssl */,
+			);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 000000000000000000000002 /* Products */;
@@ -355,7 +359,19 @@
 		000000000000000000000023 /* rootshell-vnc */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/kitknox/rootshell-vnc.git";
-			requirement = {kind = exactVersion; version = 0.1.51; };
+			requirement = {kind = exactVersion; version = 0.1.52; };
+		};
+		/* rootshell-vnc 0.1.52 requires older exact versions. Root revision pins
+		   select the patched upstream releases across the package graph. */
+		000000000000000000000026 /* swift-nio */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio.git";
+			requirement = {kind = revision; revision = 7b21dca05cdb80b9806b3000ccc375d3306544e5; /* 2.105.3 */ };
+		};
+		000000000000000000000027 /* swift-nio-ssl */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio-ssl.git";
+			requirement = {kind = revision; revision = e6f8ff479955f619238063b7897269997e739fa6; /* 2.37.8 */ };
 		};
 /* End XCRemoteSwiftPackageReference section */
 

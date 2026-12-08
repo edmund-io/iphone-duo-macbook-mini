@@ -31,9 +31,9 @@ The screenshots show iPhone Duo MacBook Mini running in the iPhone Duo simulator
 
 ## Installation
 
-You’ll need an Apple silicon MacBook running macOS 26 or later, an iPhone Duo running iOS 27.1 or later, Xcode 27.2, and an Apple Account. This repository is private, so use a GitHub account with access.
+You’ll need an Apple silicon MacBook running macOS 26 or later, an iPhone Duo running iOS 27.1 or later, Xcode 27.2, and an Apple Account.
 
-1. On the Mac, choose **Code → Download ZIP** on GitHub, unzip it, and open `iPhone Duo MacBook Mini.xcodeproj`. You can also clone it in Terminal.
+1. On the Mac, choose **Code → Download ZIP** on GitHub, unzip it, and open `iPhone Duo MacBook Mini.xcodeproj`. You can also clone it in Terminal. To work on your own copy, choose **Fork** on GitHub and use your fork’s clone URL in the command below.
 
    ```sh
    git clone https://github.com/edmund-io/iphone-duo-macbook-mini.git
@@ -117,3 +117,7 @@ sudo defaults delete /Library/Preferences/com.apple.RemoteManagement RestoreMach
 ```
 
 </details>
+
+## License
+
+The project uses the [MIT License](LICENSE). Bundled dependencies have their own [third-party notices](Phone/ThirdPartyNotices.txt).
